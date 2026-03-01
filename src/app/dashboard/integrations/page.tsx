@@ -1,7 +1,8 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import {
@@ -12,7 +13,8 @@ import {
   CheckCircle2,
   XCircle,
   Trash2,
-  ExternalLink,
+  Ticket,
+  ArrowRight,
 } from "lucide-react";
 
 interface Project {
@@ -49,113 +51,73 @@ function IntegrationsContent() {
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [selectedProject, setSelectedProject] = useState<string>("");
   const [loading, setLoading] = useState(true);
-  const [linearKey, setLinearKey] = useState("");
-  const [connectingLinear, setConnectingLinear] = useState(false);
-  const [linearError, setLinearError] = useState("");
-  const [linearSuccess, setLinearSuccess] = useState("");
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   const supabase = createClient();
 
   const successParam = searchParams.get("success");
   const errorParam = searchParams.get("error");
 
+  const loadIntegrations = useCallback(
+    async (projectId: string) => {
+      const { data } = await supabase
+        .from("integrations")
+        .select("*")
+        .eq("project_id", projectId);
+      setIntegrations(data || []);
+    },
+    [supabase]
+  );
+
   useEffect(() => {
+    async function loadData() {
+      const { data } = await supabase
+        .from("projects")
+        .select("id, name")
+        .order("created_at", { ascending: false });
+      setProjects(data || []);
+      if (data && data.length > 0) {
+        setSelectedProject(data[0].id);
+      }
+      setLoading(false);
+    }
     loadData();
-  }, []);
+  }, [supabase]);
 
   useEffect(() => {
     if (selectedProject) {
       loadIntegrations(selectedProject);
     }
-  }, [selectedProject]);
-
-  async function loadData() {
-    const { data } = await supabase
-      .from("projects")
-      .select("id, name")
-      .order("created_at", { ascending: false });
-    setProjects(data || []);
-    if (data && data.length > 0) {
-      setSelectedProject(data[0].id);
-    }
-    setLoading(false);
-  }
-
-  async function loadIntegrations(projectId: string) {
-    const { data } = await supabase
-      .from("integrations")
-      .select("*")
-      .eq("project_id", projectId);
-    setIntegrations(data || []);
-  }
+  }, [selectedProject, loadIntegrations]);
 
   function getIntegration(provider: string) {
     return integrations.find((i) => i.provider === provider);
   }
 
-  async function connectGitHub() {
-    if (!selectedProject) return;
-    window.location.href = `/api/auth/github?projectId=${selectedProject}`;
-  }
-
-  async function connectLinear() {
-    if (!selectedProject || !linearKey.trim()) return;
-    setConnectingLinear(true);
-    setLinearError("");
-    setLinearSuccess("");
-
-    try {
-      const res = await fetch("/api/integrations/linear", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId: selectedProject,
-          apiKey: linearKey.trim(),
-        }),
-      });
-      const data = await res.json();
-
-      if (res.ok) {
-        toast.success("Linear connected successfully!");
-        setLinearSuccess(
-          `Connected! Found ${data.teams} teams, ${data.projects} projects, ${data.issues} issues.`
-        );
-        setLinearKey("");
-        loadIntegrations(selectedProject);
-      } else {
-        toast.error(data.error || "Failed to connect");
-        setLinearError(data.error || "Failed to connect");
-      }
-    } catch {
-      toast.error("Failed to connect to Linear");
-      setLinearError("Failed to connect to Linear");
-    }
-
-    setConnectingLinear(false);
-  }
-
   async function disconnectIntegration(provider: string) {
     if (!selectedProject) return;
-    if (!confirm(`Disconnect ${provider}? This will remove the stored credentials.`))
+    if (
+      !confirm(
+        `Disconnect ${provider}? This will remove the stored credentials and synced data.`
+      )
+    )
       return;
 
     setDisconnecting(provider);
 
-    if (provider === "linear") {
-      await fetch("/api/integrations/linear", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: selectedProject }),
-      });
-    } else {
-      await supabase
-        .from("integrations")
-        .delete()
-        .eq("project_id", selectedProject)
-        .eq("provider", provider);
-    }
+    await supabase
+      .from("integrations")
+      .delete()
+      .eq("project_id", selectedProject)
+      .eq("provider", provider);
+
+    await supabase
+      .from("knowledge_items")
+      .delete()
+      .eq("project_id", selectedProject)
+      .eq("source", provider);
 
     setDisconnecting(null);
+    toast.success(`${provider} disconnected`);
     loadIntegrations(selectedProject);
   }
 
@@ -181,21 +143,56 @@ function IntegrationsContent() {
 
   const githubIntegration = getIntegration("github");
   const linearIntegration = getIntegration("linear");
+  const jiraIntegration = getIntegration("jira");
+
+  const providers = [
+    {
+      key: "github",
+      icon: <Github size={20} />,
+      name: "GitHub",
+      description: "Sync repo docs, PRs, and folder structure",
+      integration: githubIntegration,
+      connectedInfo: githubIntegration
+        ? `Connected as ${(githubIntegration.config as { github_login?: string }).github_login || "unknown"}`
+        : null,
+    },
+    {
+      key: "linear",
+      icon: <BarChart3 size={20} />,
+      name: "Linear",
+      description: "Sync issues, cycles, and roadmap data",
+      integration: linearIntegration,
+      connectedInfo: linearIntegration
+        ? `Connected as ${(linearIntegration.config as { user_name?: string }).user_name || "unknown"}`
+        : null,
+    },
+    {
+      key: "jira",
+      icon: <Ticket size={20} />,
+      name: "Jira",
+      description: "Sync Jira issues and export findings as tickets",
+      integration: jiraIntegration,
+      connectedInfo: jiraIntegration
+        ? `Connected to ${(jiraIntegration.config as { site_name?: string }).site_name || "Jira"}`
+        : null,
+    },
+  ];
 
   return (
     <div className="mx-auto max-w-2xl space-y-8">
       <div>
         <h1 className="text-2xl font-bold">Integrations</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Connect external services to enrich your Product Brain.
+          Connect external services to enrich your Product Brain and export
+          findings.
         </p>
       </div>
 
       {/* Status messages */}
-      {successParam === "github" && (
+      {successParam && (
         <div className="flex items-center gap-2 rounded-lg border border-green-500/30 bg-green-500/10 px-4 py-3 text-sm text-green-500">
           <CheckCircle2 size={16} />
-          GitHub connected successfully!
+          {successParam} connected successfully!
         </div>
       )}
       {errorParam && (
@@ -208,229 +205,115 @@ function IntegrationsContent() {
       {/* Project selector */}
       <div>
         <label className="block text-sm font-medium mb-2">Project</label>
-        <select
-          value={selectedProject}
-          onChange={(e) => setSelectedProject(e.target.value)}
-          className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-        >
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* GitHub Integration */}
-      <div className="rounded-xl border border-border bg-card">
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-muted p-2">
-              <Github size={20} className="text-muted-foreground" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold">GitHub</h3>
-              <p className="text-xs text-muted-foreground">
-                Connect to fetch repo data, issues, and PRs
-              </p>
-            </div>
-          </div>
-          {githubIntegration ? (
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 text-xs text-green-500">
-                <CheckCircle2 size={12} />
-                Connected
-              </span>
-              <button
-                onClick={() => disconnectIntegration("github")}
-                disabled={disconnecting === "github"}
-                className="rounded-lg border border-border p-1.5 text-muted-foreground hover:text-destructive hover:border-destructive disabled:opacity-50"
-              >
-                {disconnecting === "github" ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Trash2 size={14} />
-                )}
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={connectGitHub}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+        <div className="flex items-center gap-3">
+          <select
+            value={selectedProject}
+            onChange={(e) => setSelectedProject(e.target.value)}
+            className="flex-1 rounded-lg border border-border bg-input px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          {selectedProject && (
+            <Link
+              href={`/dashboard/projects/${selectedProject}/integrations`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:border-foreground/30"
             >
-              <Github size={14} />
-              Connect
-            </button>
+              Manage
+              <ArrowRight size={14} />
+            </Link>
           )}
         </div>
+      </div>
 
-        {githubIntegration && githubIntegration.config && (
-          <div className="px-5 py-4 space-y-3">
-            {(githubIntegration.config as { github_login?: string }).github_login && (
-              <p className="text-sm">
-                Connected as{" "}
-                <span className="font-mono font-medium">
-                  {(githubIntegration.config as { github_login: string }).github_login}
-                </span>
-              </p>
-            )}
-            {Array.isArray((githubIntegration.config as { repos?: unknown[] }).repos) && (
+      {/* Integration cards */}
+      {providers.map((provider) => (
+        <div
+          key={provider.key}
+          className="rounded-xl border border-border bg-card"
+        >
+          <div className="flex items-center justify-between px-5 py-4">
+            <div className="flex items-center gap-3">
+              <div className="rounded-lg bg-muted p-2 text-muted-foreground">
+                {provider.icon}
+              </div>
               <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase mb-2">
-                  Accessible Repos
+                <h3 className="text-sm font-semibold">{provider.name}</h3>
+                <p className="text-xs text-muted-foreground">
+                  {provider.description}
                 </p>
-                <div className="space-y-1">
-                  {(
-                    (githubIntegration.config as {
-                      repos: Array<{
-                        full_name: string;
-                        html_url: string;
-                        description: string | null;
-                      }>;
-                    }).repos
-                  )
-                    .slice(0, 5)
-                    .map(
-                      (
-                        repo: {
-                          full_name: string;
-                          html_url: string;
-                          description: string | null;
-                        },
-                        idx: number
-                      ) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2"
-                        >
-                          <span className="text-sm font-mono">
-                            {repo.full_name}
-                          </span>
-                          <a
-                            href={repo.html_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-muted-foreground hover:text-foreground"
-                          >
-                            <ExternalLink size={12} />
-                          </a>
-                        </div>
-                      )
-                    )}
-                </div>
               </div>
+            </div>
+            {provider.integration ? (
+              <div className="flex items-center gap-2">
+                <span className="flex items-center gap-1.5 text-xs text-green-500">
+                  <CheckCircle2 size={12} />
+                  Connected
+                </span>
+                <button
+                  onClick={() => disconnectIntegration(provider.key)}
+                  disabled={disconnecting === provider.key}
+                  className="rounded-lg border border-border p-1.5 text-muted-foreground hover:text-destructive hover:border-destructive disabled:opacity-50"
+                >
+                  {disconnecting === provider.key ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={14} />
+                  )}
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => {
+                  if (selectedProject) {
+                    window.location.href = `/api/integrations/${provider.key}/connect?projectId=${selectedProject}`;
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <Plug size={14} />
+                Connect
+              </button>
             )}
           </div>
-        )}
-      </div>
 
-      {/* Linear Integration */}
-      <div className="rounded-xl border border-border bg-card">
-        <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-muted p-2">
-              <BarChart3 size={20} className="text-muted-foreground" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold">Linear</h3>
-              <p className="text-xs text-muted-foreground">
-                Connect to import teams, projects, and issues
+          {provider.integration && provider.connectedInfo && (
+            <div className="border-t border-border px-5 py-3 flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">
+                {provider.connectedInfo}
               </p>
-            </div>
-          </div>
-          {linearIntegration ? (
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 text-xs text-green-500">
-                <CheckCircle2 size={12} />
-                Connected
-              </span>
-              <button
-                onClick={() => disconnectIntegration("linear")}
-                disabled={disconnecting === "linear"}
-                className="rounded-lg border border-border p-1.5 text-muted-foreground hover:text-destructive hover:border-destructive disabled:opacity-50"
-              >
-                {disconnecting === "linear" ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Trash2 size={14} />
-                )}
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="px-5 py-4 space-y-3">
-          {linearIntegration && linearIntegration.config ? (
-            <div className="space-y-3">
-              <p className="text-sm">
-                Connected as{" "}
-                <span className="font-medium">
-                  {(linearIntegration.config as { user_name?: string }).user_name || "Unknown"}
+              {(provider.integration.config as { last_sync_at?: string })
+                .last_sync_at && (
+                <span className="text-xs text-muted-foreground">
+                  Last sync:{" "}
+                  {new Date(
+                    (
+                      provider.integration.config as {
+                        last_sync_at: string;
+                      }
+                    ).last_sync_at
+                  ).toLocaleDateString()}
                 </span>
-              </p>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="rounded-lg bg-muted/50 p-3 text-center">
-                  <p className="text-lg font-bold">
-                    {Array.isArray((linearIntegration.config as { teams?: unknown[] }).teams)
-                      ? (linearIntegration.config as { teams: unknown[] }).teams.length
-                      : 0}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Teams</p>
-                </div>
-                <div className="rounded-lg bg-muted/50 p-3 text-center">
-                  <p className="text-lg font-bold">
-                    {Array.isArray(
-                      (linearIntegration.config as { projects?: unknown[] }).projects
-                    )
-                      ? (linearIntegration.config as { projects: unknown[] }).projects.length
-                      : 0}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Projects</p>
-                </div>
-                <div className="rounded-lg bg-muted/50 p-3 text-center">
-                  <p className="text-lg font-bold">
-                    {(linearIntegration.config as { recent_issues_count?: number })
-                      .recent_issues_count || 0}
-                  </p>
-                  <p className="text-xs text-muted-foreground">Issues</p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <p className="text-xs text-muted-foreground">
-                Enter your Linear API key. You can create one at Linear Settings
-                &rarr; API &rarr; Personal API keys.
-              </p>
-              {linearError && (
-                <p className="text-xs text-destructive">{linearError}</p>
               )}
-              {linearSuccess && (
-                <p className="text-xs text-green-500">{linearSuccess}</p>
-              )}
-              <input
-                type="password"
-                value={linearKey}
-                onChange={(e) => setLinearKey(e.target.value)}
-                placeholder="lin_api_..."
-                className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm font-mono placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-              <button
-                onClick={connectLinear}
-                disabled={!linearKey.trim() || connectingLinear}
-                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-              >
-                {connectingLinear ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <BarChart3 size={14} />
-                )}
-                {connectingLinear ? "Connecting..." : "Connect Linear"}
-              </button>
             </div>
           )}
         </div>
-      </div>
+      ))}
+
+      {/* Quick link to per-project management */}
+      {selectedProject && (
+        <div className="text-center pt-2">
+          <Link
+            href={`/dashboard/projects/${selectedProject}/integrations`}
+            className="text-sm text-primary hover:text-primary/80 underline-offset-4 hover:underline"
+          >
+            Go to full integration management for this project
+          </Link>
+        </div>
+      )}
     </div>
   );
 }
