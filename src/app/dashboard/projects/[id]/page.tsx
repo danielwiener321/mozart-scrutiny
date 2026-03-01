@@ -19,6 +19,10 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  Brain,
+  Sparkles,
+  Zap,
+  BookOpen,
 } from "lucide-react";
 
 interface Project {
@@ -26,7 +30,18 @@ interface Project {
   name: string;
   url: string | null;
   description: string | null;
+  product_summary: string | null;
   created_at: string;
+}
+
+interface CrawlJob {
+  id: string;
+  status: string;
+  pages_found: number;
+  pages_crawled: number;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
 }
 
 export default function ProjectDetailPage() {
@@ -38,55 +53,93 @@ export default function ProjectDetailPage() {
   const [crawling, setCrawling] = useState(false);
   const [crawlResult, setCrawlResult] = useState<string | null>(null);
   const [knowledgeCount, setKnowledgeCount] = useState(0);
+  const [pagesCrawledCount, setPagesCrawledCount] = useState(0);
+  const [featuresCount, setFeaturesCount] = useState(0);
   const [journeyCount, setJourneyCount] = useState(0);
   const [auditCount, setAuditCount] = useState(0);
   const [findingCount, setFindingCount] = useState(0);
+  const [latestCrawl, setLatestCrawl] = useState<CrawlJob | null>(null);
+  const [generatingSummary, setGeneratingSummary] = useState(false);
+  const [summaryResult, setSummaryResult] = useState<string | null>(null);
+  const [generatingJourneys, setGeneratingJourneys] = useState(false);
+  const [journeyGenResult, setJourneyGenResult] = useState<string | null>(null);
   const supabase = createClient();
 
   useEffect(() => {
-    async function load() {
-      const { data } = await supabase
-        .from("projects")
-        .select("*")
-        .eq("id", projectId)
-        .single();
-      setProject(data);
-
-      const { count: kc } = await supabase
-        .from("knowledge_items")
-        .select("id", { count: "exact", head: true })
-        .eq("project_id", projectId);
-      setKnowledgeCount(kc || 0);
-
-      const { count: jc } = await supabase
-        .from("journeys")
-        .select("id", { count: "exact", head: true })
-        .eq("project_id", projectId);
-      setJourneyCount(jc || 0);
-
-      const { count: ac } = await supabase
-        .from("audits")
-        .select("id", { count: "exact", head: true })
-        .eq("project_id", projectId);
-      setAuditCount(ac || 0);
-
-      // Count findings through audits
-      const { data: audits } = await supabase
-        .from("audits")
-        .select("id")
-        .eq("project_id", projectId);
-      if (audits && audits.length > 0) {
-        const { count: fc } = await supabase
-          .from("findings")
-          .select("id", { count: "exact", head: true })
-          .in("audit_id", audits.map((a) => a.id));
-        setFindingCount(fc || 0);
-      }
-
-      setLoading(false);
-    }
-    load();
+    loadAll();
   }, [projectId]);
+
+  async function loadAll() {
+    const { data } = await supabase
+      .from("projects")
+      .select("*")
+      .eq("id", projectId)
+      .single();
+    setProject(data);
+
+    const { count: kc } = await supabase
+      .from("knowledge_items")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", projectId);
+    setKnowledgeCount(kc || 0);
+
+    // Count pages crawled
+    const { count: pc } = await supabase
+      .from("knowledge_items")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", projectId)
+      .eq("type", "page");
+    setPagesCrawledCount(pc || 0);
+
+    // Count extracted features
+    const { count: fc } = await supabase
+      .from("knowledge_items")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", projectId)
+      .in("type", ["feature", "navigation", "form", "cta"]);
+    setFeaturesCount(fc || 0);
+
+    const { count: jc } = await supabase
+      .from("journeys")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", projectId);
+    setJourneyCount(jc || 0);
+
+    const { count: ac } = await supabase
+      .from("audits")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", projectId);
+    setAuditCount(ac || 0);
+
+    // Count findings through audits
+    const { data: audits } = await supabase
+      .from("audits")
+      .select("id")
+      .eq("project_id", projectId);
+    if (audits && audits.length > 0) {
+      const { count: fic } = await supabase
+        .from("findings")
+        .select("id", { count: "exact", head: true })
+        .in(
+          "audit_id",
+          audits.map((a) => a.id)
+        );
+      setFindingCount(fic || 0);
+    }
+
+    // Get latest crawl job
+    const { data: crawlJobs } = await supabase
+      .from("crawl_jobs")
+      .select("*")
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (crawlJobs && crawlJobs.length > 0) {
+      setLatestCrawl(crawlJobs[0]);
+    }
+
+    setLoading(false);
+  }
 
   async function handleCrawl() {
     if (!project?.url) return;
@@ -102,12 +155,18 @@ export default function ProjectDetailPage() {
       const data = await res.json();
       if (res.ok) {
         setCrawlResult(`Crawled ${data.pagesProcessed} pages successfully.`);
-        // Refresh knowledge count
+        // Refresh counts
         const { count } = await supabase
           .from("knowledge_items")
           .select("id", { count: "exact", head: true })
           .eq("project_id", projectId);
         setKnowledgeCount(count || 0);
+        const { count: pc } = await supabase
+          .from("knowledge_items")
+          .select("id", { count: "exact", head: true })
+          .eq("project_id", projectId)
+          .eq("type", "page");
+        setPagesCrawledCount(pc || 0);
       } else {
         setCrawlResult(`Error: ${data.error}`);
       }
@@ -117,8 +176,62 @@ export default function ProjectDetailPage() {
     setCrawling(false);
   }
 
+  async function handleGenerateSummary() {
+    setGeneratingSummary(true);
+    setSummaryResult(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/generate-summary`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setSummaryResult("Summary generated successfully.");
+        setProject((prev) =>
+          prev ? { ...prev, product_summary: data.summary } : prev
+        );
+      } else {
+        setSummaryResult(`Error: ${data.error}`);
+      }
+    } catch {
+      setSummaryResult("Summary generation failed.");
+    }
+    setGeneratingSummary(false);
+  }
+
+  async function handleGenerateJourneys() {
+    setGeneratingJourneys(true);
+    setJourneyGenResult(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/generate-journeys`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setJourneyGenResult(
+          `Generated ${data.journeysGenerated} journeys: ${data.journeys.map((j: { name: string }) => j.name).join(", ")}`
+        );
+        // Refresh journey count
+        const { count: jc } = await supabase
+          .from("journeys")
+          .select("id", { count: "exact", head: true })
+          .eq("project_id", projectId);
+        setJourneyCount(jc || 0);
+      } else {
+        setJourneyGenResult(`Error: ${data.error}`);
+      }
+    } catch {
+      setJourneyGenResult("Journey generation failed.");
+    }
+    setGeneratingJourneys(false);
+  }
+
   async function handleDelete() {
-    if (!confirm("Are you sure you want to delete this project? This cannot be undone.")) return;
+    if (
+      !confirm(
+        "Are you sure you want to delete this project? This cannot be undone."
+      )
+    )
+      return;
     await supabase.from("projects").delete().eq("id", projectId);
     router.push("/dashboard/projects");
   }
@@ -135,7 +248,10 @@ export default function ProjectDetailPage() {
     return (
       <div className="text-center py-20">
         <p className="text-muted-foreground">Project not found.</p>
-        <Link href="/dashboard/projects" className="text-primary text-sm hover:underline mt-2 inline-block">
+        <Link
+          href="/dashboard/projects"
+          className="text-primary text-sm hover:underline mt-2 inline-block"
+        >
           Back to projects
         </Link>
       </div>
@@ -158,7 +274,12 @@ export default function ProjectDetailPage() {
             {project.url && (
               <div className="flex items-center gap-1.5 text-sm text-muted-foreground mt-1">
                 <Globe size={14} />
-                <a href={project.url} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">
+                <a
+                  href={project.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-foreground"
+                >
                   {project.url}
                 </a>
               </div>
@@ -172,12 +293,14 @@ export default function ProjectDetailPage() {
           </button>
         </div>
         {project.description && (
-          <p className="text-sm text-muted-foreground mt-2">{project.description}</p>
+          <p className="text-sm text-muted-foreground mt-2">
+            {project.description}
+          </p>
         )}
       </div>
 
       <Tabs.Root defaultValue="overview">
-        <Tabs.List className="flex gap-1 border-b border-border">
+        <Tabs.List className="flex gap-1 border-b border-border overflow-x-auto">
           {[
             { value: "overview", label: "Overview" },
             { value: "knowledge", label: `Knowledge (${knowledgeCount})` },
@@ -188,7 +311,7 @@ export default function ProjectDetailPage() {
             <Tabs.Trigger
               key={tab.value}
               value={tab.value}
-              className="px-4 py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-foreground transition-colors -mb-px"
+              className="px-4 py-2.5 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:text-foreground transition-colors -mb-px whitespace-nowrap"
             >
               {tab.label}
             </Tabs.Trigger>
@@ -196,6 +319,7 @@ export default function ProjectDetailPage() {
         </Tabs.List>
 
         <Tabs.Content value="overview" className="pt-6">
+          {/* Stats Grid */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-border bg-card p-5">
               <div className="flex items-center gap-2 text-muted-foreground mb-2">
@@ -203,7 +327,7 @@ export default function ProjectDetailPage() {
                 <span className="text-xs font-medium uppercase">Knowledge</span>
               </div>
               <p className="text-2xl font-bold">{knowledgeCount}</p>
-              <p className="text-xs text-muted-foreground">items crawled</p>
+              <p className="text-xs text-muted-foreground">total items</p>
             </div>
             <div className="rounded-xl border border-border bg-card p-5">
               <div className="flex items-center gap-2 text-muted-foreground mb-2">
@@ -231,32 +355,155 @@ export default function ProjectDetailPage() {
             </div>
           </div>
 
-          {project.url && (
-            <div className="mt-6 rounded-xl border border-border bg-card p-5">
-              <h3 className="text-sm font-semibold mb-2">Web Crawler</h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                Crawl the website to build the Product Brain knowledge base.
-              </p>
-              <button
-                onClick={handleCrawl}
-                disabled={crawling}
-                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          {/* Crawl Progress */}
+          <div className="mt-6 rounded-xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <Globe size={16} />
+                Crawl Status
+              </h3>
+              <Link
+                href={`/dashboard/projects/${projectId}/knowledge`}
+                className="text-xs text-primary hover:underline flex items-center gap-1"
               >
-                {crawling ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Search size={16} />
-                )}
-                {crawling ? "Crawling..." : "Crawl Website"}
-              </button>
-              {crawlResult && (
-                <p className="mt-3 text-sm text-muted-foreground">{crawlResult}</p>
-              )}
+                <Brain size={12} />
+                View Knowledge Graph
+              </Link>
             </div>
-          )}
+            <div className="grid gap-3 sm:grid-cols-3 mt-3">
+              <div className="rounded-lg bg-muted/50 p-3">
+                <p className="text-xs text-muted-foreground uppercase">
+                  Pages Crawled
+                </p>
+                <p className="text-lg font-bold">{pagesCrawledCount}</p>
+              </div>
+              <div className="rounded-lg bg-muted/50 p-3">
+                <p className="text-xs text-muted-foreground uppercase">
+                  Features Extracted
+                </p>
+                <p className="text-lg font-bold">{featuresCount}</p>
+              </div>
+              <div className="rounded-lg bg-muted/50 p-3">
+                <p className="text-xs text-muted-foreground uppercase">
+                  Crawl Status
+                </p>
+                <p className="text-lg font-bold capitalize">
+                  {latestCrawl ? latestCrawl.status : crawling ? "Running" : "Not started"}
+                </p>
+              </div>
+            </div>
+            {project.url && (
+              <div className="mt-4">
+                <button
+                  onClick={handleCrawl}
+                  disabled={crawling}
+                  className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {crawling ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Search size={16} />
+                  )}
+                  {crawling ? "Crawling..." : "Crawl Website"}
+                </button>
+                {crawlResult && (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {crawlResult}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Product Summary */}
+          <div className="mt-6 rounded-xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <BookOpen size={16} />
+                Product Summary
+              </h3>
+              <button
+                onClick={handleGenerateSummary}
+                disabled={generatingSummary || knowledgeCount === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {generatingSummary ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Sparkles size={12} />
+                )}
+                {generatingSummary
+                  ? "Generating..."
+                  : project.product_summary
+                    ? "Regenerate"
+                    : "Generate Summary"}
+              </button>
+            </div>
+            {project.product_summary ? (
+              <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
+                {project.product_summary}
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground italic">
+                {knowledgeCount === 0
+                  ? "Crawl the website first to generate a product summary."
+                  : "Click 'Generate Summary' to create an AI-powered product overview."}
+              </p>
+            )}
+            {summaryResult && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {summaryResult}
+              </p>
+            )}
+          </div>
+
+          {/* Auto-Generate Journeys */}
+          <div className="mt-6 rounded-xl border border-border bg-card p-5">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
+                <Zap size={16} />
+                Auto-Generate Journeys
+              </h3>
+              <button
+                onClick={handleGenerateJourneys}
+                disabled={generatingJourneys || knowledgeCount === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              >
+                {generatingJourneys ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Zap size={12} />
+                )}
+                {generatingJourneys
+                  ? "Generating..."
+                  : "Generate Journeys from Knowledge"}
+              </button>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Use the Product Brain to automatically generate user journeys based
+              on crawled pages and extracted features.
+            </p>
+            {journeyGenResult && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {journeyGenResult}
+              </p>
+            )}
+          </div>
         </Tabs.Content>
 
         <Tabs.Content value="knowledge" className="pt-6">
+          <div className="flex items-center justify-between mb-4">
+            <p className="text-sm text-muted-foreground">
+              {knowledgeCount} knowledge items
+            </p>
+            <Link
+              href={`/dashboard/projects/${projectId}/knowledge`}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              <Brain size={16} />
+              Open Knowledge Graph
+            </Link>
+          </div>
           <KnowledgeTab projectId={projectId} />
         </Tabs.Content>
 
@@ -266,13 +513,15 @@ export default function ProjectDetailPage() {
             <p className="text-sm text-muted-foreground mb-4">
               Define user journeys to audit
             </p>
-            <Link
-              href={`/dashboard/projects/${projectId}/journeys`}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              <Route size={16} />
-              Manage Journeys
-            </Link>
+            <div className="flex gap-3">
+              <Link
+                href={`/dashboard/projects/${projectId}/journeys`}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <Route size={16} />
+                Manage Journeys
+              </Link>
+            </div>
           </div>
         </Tabs.Content>
 
@@ -342,7 +591,9 @@ function AuditsTab({ projectId }: { projectId: string }) {
       });
       const data = await res.json();
       if (res.ok) {
-        router.push(`/dashboard/projects/${projectId}/audits/${data.auditId}`);
+        router.push(
+          `/dashboard/projects/${projectId}/audits/${data.auditId}`
+        );
       } else {
         setRunError(data.error || "Failed to run audit");
         setRunning(false);
@@ -389,9 +640,7 @@ function AuditsTab({ projectId }: { projectId: string }) {
         </button>
       </div>
 
-      {runError && (
-        <p className="text-sm text-destructive">{runError}</p>
-      )}
+      {runError && <p className="text-sm text-destructive">{runError}</p>}
 
       {audits.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-center">
@@ -411,7 +660,9 @@ function AuditsTab({ projectId }: { projectId: string }) {
               <div className="flex items-center gap-3">
                 {statusIcons[audit.status] || statusIcons.pending}
                 <div>
-                  <p className="text-sm font-medium capitalize">{audit.status}</p>
+                  <p className="text-sm font-medium capitalize">
+                    {audit.status}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {new Date(audit.created_at).toLocaleDateString()} at{" "}
                     {new Date(audit.created_at).toLocaleTimeString()}
@@ -434,7 +685,10 @@ function AuditsTab({ projectId }: { projectId: string }) {
                     {audit.score}/100
                   </span>
                 )}
-                <ArrowLeft size={14} className="rotate-180 text-muted-foreground" />
+                <ArrowLeft
+                  size={14}
+                  className="rotate-180 text-muted-foreground"
+                />
               </div>
             </Link>
           ))}
@@ -446,7 +700,14 @@ function AuditsTab({ projectId }: { projectId: string }) {
 
 function KnowledgeTab({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<
-    { id: string; title: string | null; type: string; source: string; url: string | null; created_at: string }[]
+    {
+      id: string;
+      title: string | null;
+      type: string;
+      source: string;
+      url: string | null;
+      created_at: string;
+    }[]
   >([]);
   const [loading, setLoading] = useState(true);
   const supabase = createClient();
