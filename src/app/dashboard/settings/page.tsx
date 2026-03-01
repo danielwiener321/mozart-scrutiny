@@ -88,7 +88,54 @@ export default function SettingsPage() {
       }
     }
 
-    toast.success("API key saved!");
+    // Auto-validate the key after saving
+    try {
+      let isValid = false;
+      if (provider === "openai") {
+        const res = await fetch("https://api.openai.com/v1/models", {
+          headers: { Authorization: `Bearer ${apiKeyInput}` },
+        });
+        isValid = res.ok;
+      } else if (provider === "anthropic") {
+        const res = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: {
+            "x-api-key": apiKeyInput,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "claude-haiku-4-5-20251001",
+            max_tokens: 1,
+            messages: [{ role: "user", content: "hi" }],
+          }),
+        });
+        isValid = res.ok || res.status === 400;
+      } else if (provider === "google") {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1/models?key=${apiKeyInput}`
+        );
+        isValid = res.ok;
+      }
+
+      // Update validation status
+      const savedKey = existing || (await supabase.from("llm_keys").select("id").eq("user_id", user.id).eq("provider", provider).single()).data;
+      if (savedKey) {
+        await supabase
+          .from("llm_keys")
+          .update({ is_valid: isValid, last_tested_at: new Date().toISOString() })
+          .eq("id", savedKey.id);
+      }
+
+      if (isValid) {
+        toast.success("API key saved and verified! ✓");
+      } else {
+        toast.error("Key saved but validation failed — check the key is correct.");
+      }
+    } catch {
+      toast.success("API key saved! Click Test to verify.");
+    }
+
     setApiKeyInput("");
     setAddingProvider(null);
     setShowKey(false);
