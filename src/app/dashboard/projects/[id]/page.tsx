@@ -15,6 +15,10 @@ import {
   AlertTriangle,
   FileText,
   Trash2,
+  Play,
+  CheckCircle2,
+  XCircle,
+  Clock,
 } from "lucide-react";
 
 interface Project {
@@ -273,12 +277,7 @@ export default function ProjectDetailPage() {
         </Tabs.Content>
 
         <Tabs.Content value="audits" className="pt-6">
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <Search size={32} className="text-muted-foreground mb-3" />
-            <p className="text-sm text-muted-foreground">
-              No audits yet. Create journeys first, then run an audit.
-            </p>
-          </div>
+          <AuditsTab projectId={projectId} />
         </Tabs.Content>
 
         <Tabs.Content value="findings" className="pt-6">
@@ -297,6 +296,150 @@ export default function ProjectDetailPage() {
           </div>
         </Tabs.Content>
       </Tabs.Root>
+    </div>
+  );
+}
+
+function AuditsTab({ projectId }: { projectId: string }) {
+  const [audits, setAudits] = useState<
+    {
+      id: string;
+      status: string;
+      score: number | null;
+      summary: string | null;
+      created_at: string;
+      completed_at: string | null;
+    }[]
+  >([]);
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState("");
+  const router = useRouter();
+  const supabase = createClient();
+
+  useEffect(() => {
+    loadAudits();
+  }, [projectId]);
+
+  async function loadAudits() {
+    const { data } = await supabase
+      .from("audits")
+      .select("id, status, score, summary, created_at, completed_at")
+      .eq("project_id", projectId)
+      .order("created_at", { ascending: false });
+    setAudits(data || []);
+    setLoading(false);
+  }
+
+  async function handleRunAudit() {
+    setRunning(true);
+    setRunError("");
+    try {
+      const res = await fetch("/api/audits/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        router.push(`/dashboard/projects/${projectId}/audits/${data.auditId}`);
+      } else {
+        setRunError(data.error || "Failed to run audit");
+        setRunning(false);
+      }
+    } catch {
+      setRunError("Failed to run audit. Please try again.");
+      setRunning(false);
+    }
+  }
+
+  const statusIcons: Record<string, React.ReactNode> = {
+    completed: <CheckCircle2 size={14} className="text-green-500" />,
+    running: <Loader2 size={14} className="animate-spin text-blue-500" />,
+    failed: <XCircle size={14} className="text-red-500" />,
+    pending: <Clock size={14} className="text-zinc-400" />,
+    cancelled: <XCircle size={14} className="text-zinc-400" />,
+  };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-8">
+        <Loader2 size={20} className="animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-muted-foreground">
+          {audits.length} audit{audits.length !== 1 ? "s" : ""} run
+        </p>
+        <button
+          onClick={handleRunAudit}
+          disabled={running}
+          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+        >
+          {running ? (
+            <Loader2 size={16} className="animate-spin" />
+          ) : (
+            <Play size={16} />
+          )}
+          {running ? "Running Audit..." : "Run Audit"}
+        </button>
+      </div>
+
+      {runError && (
+        <p className="text-sm text-destructive">{runError}</p>
+      )}
+
+      {audits.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-12 text-center">
+          <Search size={32} className="text-muted-foreground mb-3" />
+          <p className="text-sm text-muted-foreground">
+            No audits yet. Create journeys first, then run an audit.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {audits.map((audit) => (
+            <Link
+              key={audit.id}
+              href={`/dashboard/projects/${projectId}/audits/${audit.id}`}
+              className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3 hover:bg-accent/50 transition-colors"
+            >
+              <div className="flex items-center gap-3">
+                {statusIcons[audit.status] || statusIcons.pending}
+                <div>
+                  <p className="text-sm font-medium capitalize">{audit.status}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {new Date(audit.created_at).toLocaleDateString()} at{" "}
+                    {new Date(audit.created_at).toLocaleTimeString()}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-4">
+                {audit.score !== null && (
+                  <span
+                    className={`text-sm font-bold ${
+                      audit.score >= 80
+                        ? "text-green-500"
+                        : audit.score >= 60
+                          ? "text-yellow-500"
+                          : audit.score >= 40
+                            ? "text-orange-500"
+                            : "text-red-500"
+                    }`}
+                  >
+                    {audit.score}/100
+                  </span>
+                )}
+                <ArrowLeft size={14} className="rotate-180 text-muted-foreground" />
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
