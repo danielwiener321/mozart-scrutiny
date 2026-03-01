@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   AlertTriangle,
@@ -12,6 +13,10 @@ import {
   Loader2,
   Filter,
   ExternalLink,
+  Upload,
+  Github,
+  BarChart3,
+  Ticket,
 } from "lucide-react";
 
 interface Finding {
@@ -24,7 +29,14 @@ interface Finding {
   suggested_fix: string | null;
   heuristic: string | null;
   screenshot_url: string | null;
+  exported_to: unknown[] | null;
   created_at: string;
+}
+
+interface Integration {
+  id: string;
+  provider: string;
+  config: Record<string, unknown>;
 }
 
 const severityConfig: Record<string, { color: string; bg: string }> = {
@@ -51,6 +63,9 @@ export default function FindingsPage() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [filterSeverity, setFilterSeverity] = useState<string>("all");
   const [filterCategory, setFilterCategory] = useState<string>("all");
+  const [integrations, setIntegrations] = useState<Integration[]>([]);
+  const [selectedFindings, setSelectedFindings] = useState<Set<string>>(new Set());
+  const [exporting, setExporting] = useState<string | null>(null);
   const supabase = createClient();
 
   useEffect(() => {
@@ -80,6 +95,13 @@ export default function FindingsPage() {
         setFindings(data || []);
       }
 
+      // Load integrations for export buttons
+      const { data: integrationsData } = await supabase
+        .from("integrations")
+        .select("id, provider, config")
+        .eq("project_id", projectId);
+      setIntegrations(integrationsData || []);
+
       setLoading(false);
     }
     load();
@@ -94,6 +116,58 @@ export default function FindingsPage() {
     }
     setExpanded(next);
   }
+
+  function toggleSelected(id: string) {
+    const next = new Set(selectedFindings);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedFindings(next);
+  }
+
+  function selectAll() {
+    if (selectedFindings.size === filtered.length) {
+      setSelectedFindings(new Set());
+    } else {
+      setSelectedFindings(new Set(filtered.map((f) => f.id)));
+    }
+  }
+
+  async function exportToIntegration(target: "linear" | "jira") {
+    const ids = selectedFindings.size > 0
+      ? Array.from(selectedFindings)
+      : filtered.map((f) => f.id);
+
+    if (ids.length === 0) {
+      toast.error("No findings to export");
+      return;
+    }
+
+    setExporting(target);
+    try {
+      const res = await fetch("/api/findings/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId,
+          target,
+          findingIds: ids,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        toast.success(`Exported ${data.exported} findings to ${target === "jira" ? "Jira" : "Linear"}${data.failed > 0 ? ` (${data.failed} failed)` : ""}`);
+        setSelectedFindings(new Set());
+      } else {
+        toast.error(data.error || "Export failed");
+      }
+    } catch {
+      toast.error("Export request failed");
+    }
+    setExporting(null);
+  }
+
+  const hasLinear = integrations.some((i) => i.provider === "linear");
+  const hasJira = integrations.some((i) => i.provider === "jira");
 
   const filtered = findings.filter((f) => {
     if (filterSeverity !== "all" && f.severity !== filterSeverity) return false;
@@ -156,6 +230,40 @@ export default function FindingsPage() {
             Clear filters
           </button>
         )}
+
+        {/* Integration export buttons */}
+        <div className="ml-auto flex items-center gap-2">
+          {hasLinear && (
+            <button
+              onClick={() => exportToIntegration("linear")}
+              disabled={exporting !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+            >
+              {exporting === "linear" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <BarChart3 size={14} />
+              )}
+              Export to Linear
+              {selectedFindings.size > 0 && ` (${selectedFindings.size})`}
+            </button>
+          )}
+          {hasJira && (
+            <button
+              onClick={() => exportToIntegration("jira")}
+              disabled={exporting !== null}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+            >
+              {exporting === "jira" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Ticket size={14} />
+              )}
+              Export to Jira
+              {selectedFindings.size > 0 && ` (${selectedFindings.size})`}
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -195,7 +303,17 @@ export default function FindingsPage() {
       ) : (
         <div className="rounded-xl border border-border bg-card overflow-x-auto">
           {/* Table header */}
-          <div className="hidden sm:grid grid-cols-[auto_100px_100px_1fr] gap-4 border-b border-border px-4 py-3 text-xs font-medium text-muted-foreground uppercase min-w-[500px]">
+          <div className="hidden sm:grid grid-cols-[auto_auto_100px_100px_1fr] gap-4 border-b border-border px-4 py-3 text-xs font-medium text-muted-foreground uppercase min-w-[500px]">
+            {(hasLinear || hasJira) && (
+              <div className="w-5 flex items-center">
+                <input
+                  type="checkbox"
+                  checked={selectedFindings.size === filtered.length && filtered.length > 0}
+                  onChange={selectAll}
+                  className="rounded border-border"
+                />
+              </div>
+            )}
             <div className="w-6" />
             <div>Severity</div>
             <div>Category</div>
@@ -210,10 +328,20 @@ export default function FindingsPage() {
 
               return (
                 <div key={finding.id}>
-                  <button
+                  <div
+                    className="flex sm:grid w-full sm:grid-cols-[auto_auto_100px_100px_1fr] gap-2 sm:gap-4 px-4 py-3 text-left hover:bg-accent/50 transition-colors items-center flex-wrap min-w-0 cursor-pointer"
                     onClick={() => toggleExpanded(finding.id)}
-                    className="flex sm:grid w-full sm:grid-cols-[auto_100px_100px_1fr] gap-2 sm:gap-4 px-4 py-3 text-left hover:bg-accent/50 transition-colors items-center flex-wrap min-w-0"
                   >
+                    {(hasLinear || hasJira) && (
+                      <div className="w-5 flex items-center" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedFindings.has(finding.id)}
+                          onChange={() => toggleSelected(finding.id)}
+                          className="rounded border-border"
+                        />
+                      </div>
+                    )}
                     <div className="w-6 flex items-center justify-center">
                       {isExpanded ? (
                         <ChevronDown size={14} className="text-muted-foreground" />
@@ -236,7 +364,7 @@ export default function FindingsPage() {
                     <div className="text-sm font-medium truncate">
                       {finding.title}
                     </div>
-                  </button>
+                  </div>
 
                   {isExpanded && (
                     <div className="border-t border-border bg-muted/30 px-4 py-4 space-y-4">

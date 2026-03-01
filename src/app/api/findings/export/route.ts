@@ -342,13 +342,15 @@ export async function POST(request: NextRequest) {
     // Jira REST API integration
     const config = integration.config as {
       cloud_id?: string;
-      project_key?: string;
       site_url?: string;
+      projects?: Array<{ id: string; key: string; name: string }>;
     };
 
-    if (!config?.cloud_id || !config?.project_key) {
+    const jiraProjectKey = config?.projects?.[0]?.key;
+
+    if (!config?.cloud_id || !jiraProjectKey) {
       return NextResponse.json(
-        { error: "Jira integration missing cloud_id or project_key in config" },
+        { error: "Jira integration missing cloud_id or project. Reconnect Jira." },
         { status: 400 }
       );
     }
@@ -363,7 +365,7 @@ export async function POST(request: NextRequest) {
     for (const finding of findings) {
       try {
         const res = await fetch(
-          `https://api.atlassian.net/ex/jira/${config.cloud_id}/rest/api/3/issue`,
+          `https://api.atlassian.com/ex/jira/${config.cloud_id}/rest/api/3/issue`,
           {
             method: "POST",
             headers: {
@@ -373,8 +375,8 @@ export async function POST(request: NextRequest) {
             },
             body: JSON.stringify({
               fields: {
-                project: { key: config.project_key },
-                summary: `[${finding.severity.toUpperCase()}] ${finding.title}`,
+                project: { key: jiraProjectKey },
+                summary: `[UX] ${finding.title}`,
                 description: {
                   type: "doc",
                   version: 1,
@@ -409,6 +411,7 @@ export async function POST(request: NextRequest) {
                 },
                 issuetype: { name: "Bug" },
                 priority: { name: severityToPriority[finding.severity] || "Medium" },
+                labels: ["ux-audit", `severity-${finding.severity}`],
               },
             }),
           }

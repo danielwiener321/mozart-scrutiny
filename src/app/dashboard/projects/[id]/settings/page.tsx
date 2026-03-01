@@ -12,6 +12,8 @@ import {
   Trash2,
   AlertTriangle,
   Users,
+  KeyRound,
+  ArrowRight,
 } from "lucide-react";
 
 interface Project {
@@ -225,6 +227,30 @@ export default function ProjectSettingsPage() {
               {saving ? "Saving..." : "Save Changes"}
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Audit Authentication */}
+      <div className="rounded-xl border border-border bg-card">
+        <div className="border-b border-border px-5 py-4">
+          <h2 className="text-sm font-semibold flex items-center gap-2">
+            <KeyRound size={16} />
+            Audit Authentication
+          </h2>
+        </div>
+        <div className="p-5">
+          <p className="text-sm text-muted-foreground mb-4">
+            Configure how Scrutiny authenticates with your app during audits.
+            This lets audits access pages behind login walls.
+          </p>
+          <Link
+            href={`/dashboard/projects/${projectId}/settings/auth-config`}
+            className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent transition-colors"
+          >
+            <KeyRound size={14} />
+            Configure Auth
+            <ArrowRight size={14} />
+          </Link>
         </div>
       </div>
 

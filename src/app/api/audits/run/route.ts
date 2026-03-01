@@ -12,6 +12,77 @@ interface FindingFromAI {
   heuristic: string;
 }
 
+interface AuthConfig {
+  method: "credentials" | "cookie" | "token" | "playwright";
+  login_url?: string;
+  username_selector?: string;
+  password_selector?: string;
+  submit_selector?: string;
+  username?: string;
+  password?: string;
+  cookie_name?: string;
+  cookie_value?: string;
+  cookie_domain?: string;
+  token_type?: string;
+  token_value?: string;
+  token_header?: string;
+  recorded_cookies?: string;
+  recorded_storage?: string;
+}
+
+/**
+ * Apply authentication to a browser context based on the project's auth config.
+ */
+async function applyAuth(
+  context: import("playwright-core").BrowserContext,
+  authConfig: AuthConfig,
+  projectUrl: string
+): Promise<void> {
+  if (authConfig.method === "cookie" && authConfig.cookie_name && authConfig.cookie_value) {
+    const url = new URL(projectUrl);
+    await context.addCookies([
+      {
+        name: authConfig.cookie_name,
+        value: authConfig.cookie_value,
+        domain: authConfig.cookie_domain || url.hostname,
+        path: "/",
+      },
+    ]);
+  } else if (authConfig.method === "token" && authConfig.token_value) {
+    const headerName = authConfig.token_header || "Authorization";
+    const tokenType = authConfig.token_type || "Bearer";
+    const headerValue = `${tokenType} ${authConfig.token_value}`;
+    await context.setExtraHTTPHeaders({ [headerName]: headerValue });
+  } else if (authConfig.method === "playwright" && authConfig.recorded_storage) {
+    try {
+      const storageState = JSON.parse(authConfig.recorded_storage);
+      if (storageState.cookies) {
+        await context.addCookies(storageState.cookies);
+      }
+    } catch {
+      // Invalid JSON, skip
+    }
+  } else if (authConfig.method === "credentials" && authConfig.login_url && authConfig.username && authConfig.password) {
+    const page = await context.newPage();
+    try {
+      await page.goto(authConfig.login_url, { waitUntil: "networkidle", timeout: 15000 });
+
+      const usernameSelector = authConfig.username_selector || "#username, #email, [name='email'], [type='email']";
+      const passwordSelector = authConfig.password_selector || "#password, [name='password'], [type='password']";
+      const submitSelector = authConfig.submit_selector || "button[type='submit']";
+
+      await page.locator(usernameSelector).first().fill(authConfig.username);
+      await page.locator(passwordSelector).first().fill(authConfig.password);
+      await page.locator(submitSelector).first().click();
+      await page.waitForLoadState("networkidle", { timeout: 10000 });
+    } catch {
+      // Auth attempt failed, continue without auth
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 const NIELSEN_HEURISTICS = [
   "Visibility of System Status",
   "Match Between System and Real World",
@@ -114,7 +185,7 @@ export async function POST(request: NextRequest) {
   // Verify project ownership
   const { data: project } = await supabase
     .from("projects")
-    .select("id, url, name")
+    .select("id, url, name, auth_config")
     .eq("id", projectId)
     .eq("user_id", user.id)
     .single();
@@ -252,6 +323,13 @@ export async function POST(request: NextRequest) {
           userAgent:
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Scrutiny-UX-Auditor/1.0",
         });
+
+        // Apply auth config if present
+        const authConfig = project.auth_config as AuthConfig | null;
+        if (authConfig) {
+          await applyAuth(context, authConfig, project.url);
+        }
+
         page = await context.newPage();
       }
 
@@ -259,6 +337,7 @@ export async function POST(request: NextRequest) {
 
       for (const step of steps) {
         let screenshotBase64: string | undefined;
+        let screenshotUrl: string | null = null;
         let pageTitle = "";
         let pageUrl = currentUrl;
 
@@ -304,6 +383,28 @@ export async function POST(request: NextRequest) {
               // Screenshot also failed
             }
           }
+
+          // Upload screenshot to Supabase Storage
+          if (screenshotBase64) {
+            try {
+              const storagePath = `${user.id}/${audit.id}/${journey.id}-step${step.step_order}.png`;
+              const buffer = Buffer.from(screenshotBase64, "base64");
+              const { error: uploadError } = await supabase.storage
+                .from("screenshots")
+                .upload(storagePath, buffer, {
+                  contentType: "image/png",
+                  upsert: true,
+                });
+              if (!uploadError) {
+                const { data: urlData } = supabase.storage
+                  .from("screenshots")
+                  .getPublicUrl(storagePath);
+                screenshotUrl = urlData.publicUrl;
+              }
+            } catch {
+              // Upload failed, continue without screenshot URL
+            }
+          }
         }
 
         // AI evaluation of the step
@@ -343,7 +444,7 @@ export async function POST(request: NextRequest) {
             title: finding.title,
             description: finding.description,
             page_url: pageUrl,
-            screenshot_url: null,
+            screenshot_url: screenshotUrl,
             suggested_fix: finding.suggested_fix,
             heuristic: finding.heuristic,
           });

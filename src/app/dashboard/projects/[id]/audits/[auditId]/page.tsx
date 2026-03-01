@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -15,6 +16,9 @@ import {
   ChevronDown,
   ChevronRight,
   Eye,
+  BarChart3,
+  Ticket,
+  ImageIcon,
 } from "lucide-react";
 
 interface Audit {
@@ -35,11 +39,18 @@ interface Finding {
   title: string;
   description: string | null;
   page_url: string | null;
+  screenshot_url: string | null;
   suggested_fix: string | null;
   heuristic: string | null;
   step_index: number | null;
   journey_id: string | null;
   created_at: string;
+}
+
+interface Integration {
+  id: string;
+  provider: string;
+  config: Record<string, unknown>;
 }
 
 interface Journey {
@@ -119,6 +130,8 @@ export default function AuditDetailPage() {
   const [expandedFindings, setExpandedFindings] = useState<Set<string>>(
     new Set()
   );
+  const [integrations, setIntegrations] = useState<Integration[]>([]);
+  const [exporting, setExporting] = useState<string | null>(null);
   const supabase = createClient();
 
   useEffect(() => {
@@ -168,6 +181,13 @@ export default function AuditDetailPage() {
         setSteps(stepsData || []);
       }
 
+      // Load integrations for export buttons
+      const { data: integrationsData } = await supabase
+        .from("integrations")
+        .select("id, provider, config")
+        .eq("project_id", projectId);
+      setIntegrations(integrationsData || []);
+
       setLoading(false);
     }
     load();
@@ -192,6 +212,38 @@ export default function AuditDetailPage() {
     if (score >= 60) return "text-yellow-500";
     if (score >= 40) return "text-orange-500";
     return "text-red-500";
+  }
+
+  const hasLinear = integrations.some((i) => i.provider === "linear");
+  const hasJira = integrations.some((i) => i.provider === "jira");
+
+  async function exportToIntegration(target: "linear" | "jira") {
+    if (findings.length === 0) {
+      toast.error("No findings to export");
+      return;
+    }
+    setExporting(target);
+    try {
+      const res = await fetch("/api/findings/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          auditId,
+          projectId,
+          target,
+          findingIds: findings.map((f) => f.id),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        toast.success(`Exported ${data.exported} findings to ${target === "jira" ? "Jira" : "Linear"}${data.failed > 0 ? ` (${data.failed} failed)` : ""}`);
+      } else {
+        toast.error(data.error || "Export failed");
+      }
+    } catch {
+      toast.error("Export request failed");
+    }
+    setExporting(null);
   }
 
   if (loading) {
@@ -285,6 +337,34 @@ export default function AuditDetailPage() {
               <Download size={14} />
               Export CSV
             </a>
+            {hasLinear && (
+              <button
+                onClick={() => exportToIntegration("linear")}
+                disabled={exporting !== null || findings.length === 0}
+                className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50"
+              >
+                {exporting === "linear" ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <BarChart3 size={14} />
+                )}
+                Export to Linear
+              </button>
+            )}
+            {hasJira && (
+              <button
+                onClick={() => exportToIntegration("jira")}
+                disabled={exporting !== null || findings.length === 0}
+                className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-accent transition-colors disabled:opacity-50"
+              >
+                {exporting === "jira" ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Ticket size={14} />
+                )}
+                Export to Jira
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -514,6 +594,19 @@ export default function AuditDetailPage() {
                                                       <p className="text-sm">
                                                         {finding.suggested_fix}
                                                       </p>
+                                                    </div>
+                                                  )}
+                                                  {finding.screenshot_url && (
+                                                    <div>
+                                                      <h4 className="text-xs font-medium text-muted-foreground uppercase mb-1 flex items-center gap-1">
+                                                        <ImageIcon size={12} />
+                                                        Screenshot
+                                                      </h4>
+                                                      <img
+                                                        src={finding.screenshot_url}
+                                                        alt={`Screenshot for: ${finding.title}`}
+                                                        className="rounded-lg border border-border max-w-md mt-1"
+                                                      />
                                                     </div>
                                                   )}
                                                 </div>
