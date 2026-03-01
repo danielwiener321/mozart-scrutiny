@@ -88,37 +88,15 @@ export default function SettingsPage() {
       }
     }
 
-    // Auto-validate the key after saving
+    // Auto-validate via server-side route (avoids CORS)
     try {
-      let isValid = false;
-      if (provider === "openai") {
-        const res = await fetch("https://api.openai.com/v1/models", {
-          headers: { Authorization: `Bearer ${apiKeyInput}` },
-        });
-        isValid = res.ok;
-      } else if (provider === "anthropic") {
-        const res = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": apiKeyInput,
-            "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: "claude-haiku-4-5-20251001",
-            max_tokens: 1,
-            messages: [{ role: "user", content: "hi" }],
-          }),
-        });
-        isValid = res.ok || res.status === 400;
-      } else if (provider === "google") {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1/models?key=${apiKeyInput}`
-        );
-        isValid = res.ok;
-      }
+      const valRes = await fetch("/api/keys/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, apiKey: apiKeyInput }),
+      });
+      const { valid: isValid } = await valRes.json();
 
-      // Update validation status
       const savedKey = existing || (await supabase.from("llm_keys").select("id").eq("user_id", user.id).eq("provider", provider).single()).data;
       if (savedKey) {
         await supabase
@@ -154,46 +132,30 @@ export default function SettingsPage() {
     setTesting(key.id);
 
     try {
-      let isValid = false;
-
-      if (key.provider === "openai") {
-        const res = await fetch("https://api.openai.com/v1/models", {
-          headers: { Authorization: `Bearer ${key.api_key_encrypted}` },
-        });
-        isValid = res.ok;
-      } else if (key.provider === "anthropic") {
-        const res = await fetch("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": key.api_key_encrypted,
-            "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: "claude-haiku-4-5-20251001",
-            max_tokens: 1,
-            messages: [{ role: "user", content: "hi" }],
-          }),
-        });
-        isValid = res.ok || res.status === 400; // 400 means key works but bad request
-      } else if (key.provider === "google") {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1/models?key=${key.api_key_encrypted}`
-        );
-        isValid = res.ok;
-      }
+      const valRes = await fetch("/api/keys/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: key.provider, apiKey: key.api_key_encrypted }),
+      });
+      const { valid: isValid } = await valRes.json();
 
       await supabase
         .from("llm_keys")
         .update({ is_valid: isValid, last_tested_at: new Date().toISOString() })
         .eq("id", key.id);
 
+      if (isValid) {
+        toast.success("Key is valid! ✓");
+      } else {
+        toast.error("Key validation failed.");
+      }
       loadKeys();
     } catch {
       await supabase
         .from("llm_keys")
         .update({ is_valid: false, last_tested_at: new Date().toISOString() })
         .eq("id", key.id);
+      toast.error("Validation request failed.");
       loadKeys();
     }
 
