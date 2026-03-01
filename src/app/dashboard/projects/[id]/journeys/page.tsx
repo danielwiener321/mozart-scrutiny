@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   Plus,
@@ -68,6 +69,7 @@ export default function JourneysPage() {
   async function handleDelete(id: string) {
     if (!confirm("Delete this journey?")) return;
     await supabase.from("journeys").delete().eq("id", id);
+    toast.success("Journey deleted");
     setJourneys(journeys.filter((j) => j.id !== id));
   }
 

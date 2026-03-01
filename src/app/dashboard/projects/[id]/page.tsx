@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
   ArrowLeft,
@@ -156,6 +157,7 @@ export default function ProjectDetailPage() {
       });
       const data = await res.json();
       if (res.ok) {
+        toast.success(`Crawled ${data.pagesProcessed} pages successfully`);
         setCrawlResult(`Crawled ${data.pagesProcessed} pages successfully.`);
         // Refresh counts
         const { count } = await supabase
@@ -170,9 +172,11 @@ export default function ProjectDetailPage() {
           .eq("type", "page");
         setPagesCrawledCount(pc || 0);
       } else {
+        toast.error(data.error || "Crawl failed");
         setCrawlResult(`Error: ${data.error}`);
       }
     } catch {
+      toast.error("Crawl failed. Please try again.");
       setCrawlResult("Crawl failed. Please try again.");
     }
     setCrawling(false);
@@ -187,14 +191,17 @@ export default function ProjectDetailPage() {
       });
       const data = await res.json();
       if (res.ok) {
+        toast.success("Summary generated!");
         setSummaryResult("Summary generated successfully.");
         setProject((prev) =>
           prev ? { ...prev, product_summary: data.summary } : prev
         );
       } else {
+        toast.error(data.error || "Summary generation failed");
         setSummaryResult(`Error: ${data.error}`);
       }
     } catch {
+      toast.error("Summary generation failed");
       setSummaryResult("Summary generation failed.");
     }
     setGeneratingSummary(false);
@@ -209,6 +216,7 @@ export default function ProjectDetailPage() {
       });
       const data = await res.json();
       if (res.ok) {
+        toast.success(`Generated ${data.journeysGenerated} journeys`);
         setJourneyGenResult(
           `Generated ${data.journeysGenerated} journeys: ${data.journeys.map((j: { name: string }) => j.name).join(", ")}`
         );
@@ -219,9 +227,11 @@ export default function ProjectDetailPage() {
           .eq("project_id", projectId);
         setJourneyCount(jc || 0);
       } else {
+        toast.error(data.error || "Journey generation failed");
         setJourneyGenResult(`Error: ${data.error}`);
       }
     } catch {
+      toast.error("Journey generation failed");
       setJourneyGenResult("Journey generation failed.");
     }
     setGeneratingJourneys(false);
@@ -235,6 +245,7 @@ export default function ProjectDetailPage() {
     )
       return;
     await supabase.from("projects").delete().eq("id", projectId);
+    toast.success("Project deleted");
     router.push("/dashboard/projects");
   }
 
@@ -616,10 +627,12 @@ function AuditsTab({ projectId }: { projectId: string }) {
           `/dashboard/projects/${projectId}/audits/${data.auditId}`
         );
       } else {
+        toast.error(data.error || "Failed to run audit");
         setRunError(data.error || "Failed to run audit");
         setRunning(false);
       }
     } catch {
+      toast.error("Failed to run audit. Please try again.");
       setRunError("Failed to run audit. Please try again.");
       setRunning(false);
     }

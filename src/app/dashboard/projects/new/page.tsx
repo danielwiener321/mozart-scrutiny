@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 
@@ -26,6 +27,7 @@ export default function NewProjectPage() {
 
     if (!user) {
       setError("You must be logged in.");
+      toast.error("You must be logged in.");
       setLoading(false);
       return;
     }
@@ -43,10 +45,12 @@ export default function NewProjectPage() {
 
     if (insertError) {
       setError(insertError.message);
+      toast.error(insertError.message);
       setLoading(false);
       return;
     }
 
+    toast.success("Project created!");
     router.push(`/dashboard/projects/${data.id}`);
   }
 

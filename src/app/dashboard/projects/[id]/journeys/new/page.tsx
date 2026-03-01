@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   Plus,
@@ -72,6 +73,7 @@ export default function NewJourneyPage() {
     const validSteps = steps.filter((s) => s.action.trim());
     if (validSteps.length === 0) {
       setError("Add at least one step with an action.");
+      toast.error("Add at least one step with an action");
       return;
     }
 
@@ -92,6 +94,7 @@ export default function NewJourneyPage() {
 
     if (journeyError) {
       setError(journeyError.message);
+      toast.error(journeyError.message);
       setLoading(false);
       return;
     }
@@ -110,10 +113,12 @@ export default function NewJourneyPage() {
 
     if (stepsError) {
       setError(stepsError.message);
+      toast.error(stepsError.message);
       setLoading(false);
       return;
     }
 
+    toast.success("Journey created!");
     router.push(`/dashboard/projects/${projectId}/journeys`);
   }
 

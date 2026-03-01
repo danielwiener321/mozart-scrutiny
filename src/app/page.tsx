@@ -440,12 +440,13 @@ export default function LandingPage() {
                   Start Auditing Free
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
                 </Link>
-                <a
-                  href="#how-it-works"
+                <Link
+                  href="/demo"
                   className="flex items-center gap-2 px-8 py-3.5 rounded-xl text-base font-medium border border-border hover:bg-card transition-colors"
                 >
-                  See How It Works
-                </a>
+                  <Eye className="w-4 h-4" />
+                  View Demo
+                </Link>
               </div>
             </FadeIn>
 

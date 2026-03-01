@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
+import { toast } from "sonner";
 import { Key, Loader2, Trash2, CheckCircle2, XCircle, Eye, EyeOff, Bell, ArrowRight } from "lucide-react";
 
 interface LlmKey {
@@ -58,6 +59,7 @@ export default function SettingsPage() {
     } = await supabase.auth.getUser();
     if (!user) {
       setError("Not authenticated");
+      toast.error("Not authenticated");
       setSaving(false);
       return;
     }
@@ -86,6 +88,7 @@ export default function SettingsPage() {
       }
     }
 
+    toast.success("API key saved!");
     setApiKeyInput("");
     setAddingProvider(null);
     setShowKey(false);
@@ -96,6 +99,7 @@ export default function SettingsPage() {
   async function handleDeleteKey(id: string) {
     if (!confirm("Remove this API key?")) return;
     await supabase.from("llm_keys").delete().eq("id", id);
+    toast.success("API key removed");
     loadKeys();
   }
 

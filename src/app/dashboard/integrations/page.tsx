@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import {
   Loader2,
   Github,
@@ -115,15 +116,18 @@ function IntegrationsContent() {
       const data = await res.json();
 
       if (res.ok) {
+        toast.success("Linear connected successfully!");
         setLinearSuccess(
           `Connected! Found ${data.teams} teams, ${data.projects} projects, ${data.issues} issues.`
         );
         setLinearKey("");
         loadIntegrations(selectedProject);
       } else {
+        toast.error(data.error || "Failed to connect");
         setLinearError(data.error || "Failed to connect");
       }
     } catch {
+      toast.error("Failed to connect to Linear");
       setLinearError("Failed to connect to Linear");
     }
 

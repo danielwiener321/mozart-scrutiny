@@ -1,21 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import CommandPalette from "@/components/command-palette";
+import OnboardingWizard from "@/components/onboarding-wizard";
+import { toast } from "sonner";
 import {
   LayoutDashboard,
   FolderKanban,
-  Search,
-  Route,
-  AlertTriangle,
   Plug,
   Settings,
   Menu,
   X,
   LogOut,
   ChevronLeft,
+  Search,
 } from "lucide-react";
 
 const navItems = [
@@ -34,10 +35,28 @@ export default function DashboardLayout({
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const supabase = createClient();
+
+  useEffect(() => {
+    const done = localStorage.getItem("scrutiny_onboarding_complete");
+    if (!done) {
+      // Check if user has any projects — if not, show wizard
+      const supabase = createClient();
+      supabase
+        .from("projects")
+        .select("id", { count: "exact", head: true })
+        .then(({ count }) => {
+          if (count === 0) {
+            setShowOnboarding(true);
+          }
+        });
+    }
+  }, []);
 
   async function handleLogout() {
     await supabase.auth.signOut();
+    toast.success("Signed out successfully");
     router.push("/login");
     router.refresh();
   }
@@ -107,6 +126,23 @@ export default function DashboardLayout({
 
   return (
     <div className="flex h-screen overflow-hidden">
+      {/* Command Palette */}
+      <CommandPalette />
+
+      {/* Onboarding Wizard */}
+      {showOnboarding && (
+        <OnboardingWizard
+          onComplete={() => {
+            setShowOnboarding(false);
+            toast.success("Setup complete! Welcome to Scrutiny.");
+          }}
+          onSkip={() => {
+            setShowOnboarding(false);
+            localStorage.setItem("scrutiny_onboarding_complete", "true");
+          }}
+        />
+      )}
+
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -135,6 +171,21 @@ export default function DashboardLayout({
             <Menu size={20} />
           </button>
           <div className="flex-1" />
+          <button
+            onClick={() => {
+              // Trigger Cmd+K
+              document.dispatchEvent(
+                new KeyboardEvent("keydown", { key: "k", metaKey: true })
+              );
+            }}
+            className="hidden sm:flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground hover:bg-accent transition-colors"
+          >
+            <Search size={14} />
+            <span>Search...</span>
+            <kbd className="ml-2 rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-mono">
+              {"\u2318"}K
+            </kbd>
+          </button>
           <div className="flex items-center gap-2">
             <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center text-xs font-medium text-primary">
               U

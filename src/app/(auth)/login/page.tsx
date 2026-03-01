@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 
 export default function LoginPage() {
@@ -27,10 +28,12 @@ export default function LoginPage() {
 
     if (error) {
       setError(error.message);
+      toast.error(error.message);
       setLoading(false);
       return;
     }
 
+    toast.success("Welcome back!");
     router.push("/dashboard");
     router.refresh();
   }
@@ -171,6 +174,16 @@ export default function LoginPage() {
             Sign up
           </Link>
         </p>
+
+        <div className="text-center">
+          <Link
+            href="/demo"
+            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <Eye size={14} />
+            View Demo Audit
+          </Link>
+        </div>
       </div>
     </div>
   );

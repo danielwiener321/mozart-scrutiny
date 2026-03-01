@@ -45,6 +45,10 @@ src/
 - **PDF Reports** — Export polished audit reports with executive summaries
 - **Integrations** — Push findings to Linear, Jira, or GitHub Issues
 - **BYOK** — Bring Your Own API Key for OpenAI or Anthropic
+- **Onboarding Wizard** — Guided 3-step setup: add product URL, connect GitHub, add API key
+- **Demo Mode** — View a realistic demo audit with 23 findings to see value before signing up
+- **Command Palette** — Press Cmd+K to quickly navigate pages, search projects, and run actions
+- **Toast Notifications** — Sonner-powered toast feedback for all success/error states
 
 ## Getting Started
 
@@ -69,17 +73,36 @@ src/
    npm install
    ```
 
-3. **Configure environment variables**
+3. **Create a Supabase project**
+
+   1. Go to [supabase.com](https://supabase.com/) and sign in (or create an account).
+   2. Click **New Project** and choose your organization.
+   3. Enter a project name (e.g., `scrutiny`), set a database password, and select a region close to your users.
+   4. Wait for the project to finish provisioning (~1 minute).
+   5. Once ready, go to **Project Settings → API** to find your credentials:
+      - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
+      - **anon / public key** → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+      - **service_role key** → `SUPABASE_SERVICE_ROLE_KEY` (keep this secret — never expose it client-side)
+
+4. **Configure environment variables**
 
    ```bash
    cp .env.example .env.local
    ```
 
-   Edit `.env.local` and fill in your Supabase credentials. See `.env.example` for all available options.
+   Edit `.env.local` and fill in your Supabase credentials:
 
-4. **Set up the database**
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIs...
+   SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIs...
+   ```
 
-   Create the following tables in your Supabase project:
+   See `.env.example` for all available options including GitHub OAuth credentials.
+
+5. **Set up the database**
+
+   Run the SQL migrations in your Supabase project's SQL Editor (**SQL Editor → New Query**). The migrations create the following tables:
 
    - `projects` — User projects with URLs and settings
    - `audits` — Audit runs with scores and status
@@ -88,8 +111,19 @@ src/
    - `journey_steps` — Steps within each journey
    - `knowledge_items` — Product Brain knowledge graph entries
    - `crawl_jobs` — Background crawl job tracking
+   - `llm_keys` — Encrypted user API keys (BYOK)
+   - `integrations` — External service connections (GitHub, Linear)
 
-5. **Run the dev server**
+   Migration files are located in `supabase/migrations/` (if available) or can be generated from the table schemas described in the codebase.
+
+6. **Enable authentication**
+
+   In your Supabase dashboard:
+   - Go to **Authentication → Providers**
+   - Enable **Email** (enabled by default)
+   - Optionally enable **GitHub** and **Google** OAuth providers with your client IDs/secrets
+
+7. **Run the dev server**
 
    ```bash
    npm run dev
@@ -115,9 +149,10 @@ npx vercel
 
 | Variable | Required | Description |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Supabase anonymous key |
-| `NEXT_PUBLIC_APP_URL` | Production | Public app URL for OAuth & meta tags |
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL (from Project Settings → API) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Supabase anonymous/public key (from Project Settings → API) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Supabase service role key — server-side only, never expose client-side |
+| `NEXT_PUBLIC_APP_URL` | Production | Public app URL for OAuth redirects & meta tags |
 | `GITHUB_CLIENT_ID` | No | GitHub OAuth app client ID |
 | `GITHUB_CLIENT_SECRET` | No | GitHub OAuth app client secret |
 

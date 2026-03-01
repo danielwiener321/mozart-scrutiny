@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   Loader2,
@@ -57,6 +58,7 @@ export default function ProjectSettingsPage() {
   async function handleSave() {
     if (!name.trim()) {
       setError("Project name is required");
+      toast.error("Project name is required");
       return;
     }
     setSaving(true);
@@ -77,12 +79,15 @@ export default function ProjectSettingsPage() {
         const data = await res.json();
         setProject(data);
         setMessage("Settings saved successfully");
+        toast.success("Settings saved");
       } else {
         const data = await res.json();
         setError(data.error || "Failed to save");
+        toast.error(data.error || "Failed to save");
       }
     } catch {
       setError("Failed to save settings");
+      toast.error("Failed to save settings");
     }
     setSaving(false);
   }
@@ -97,14 +102,17 @@ export default function ProjectSettingsPage() {
         method: "DELETE",
       });
       if (res.ok) {
+        toast.success("Project deleted");
         router.push("/dashboard/projects");
       } else {
         const data = await res.json();
         setError(data.error || "Failed to delete project");
+        toast.error(data.error || "Failed to delete project");
         setDeleting(false);
       }
     } catch {
       setError("Failed to delete project");
+      toast.error("Failed to delete project");
       setDeleting(false);
     }
   }

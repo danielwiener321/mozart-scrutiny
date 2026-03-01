@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Eye, EyeOff, Loader2, CheckCircle2 } from "lucide-react";
 
 export default function SignupPage() {
@@ -24,6 +25,7 @@ export default function SignupPage() {
 
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
+      toast.error("Password must be at least 8 characters.");
       setLoading(false);
       return;
     }
@@ -39,10 +41,12 @@ export default function SignupPage() {
 
     if (error) {
       setError(error.message);
+      toast.error(error.message);
       setLoading(false);
       return;
     }
 
+    toast.success("Account created! Check your email.");
     setSuccess(true);
     setLoading(false);
   }

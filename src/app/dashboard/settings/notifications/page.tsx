@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { ArrowLeft, Bell, Mail, AlertTriangle, Save, Loader2 } from "lucide-react";
 
 interface NotificationPrefs {
@@ -42,6 +43,7 @@ export default function NotificationsPage() {
     localStorage.setItem("scrutiny_notification_prefs", JSON.stringify(prefs));
     // Simulate network delay
     await new Promise((r) => setTimeout(r, 300));
+    toast.success("Notification preferences saved");
     setMessage("Notification preferences saved");
     setSaving(false);
   }
