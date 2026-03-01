@@ -775,6 +775,76 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* Feature Comparison Table */}
+      <section id="compare" className="py-20 sm:py-32">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <FadeIn>
+            <div className="text-center max-w-2xl mx-auto mb-16">
+              <h2 className="text-3xl sm:text-4xl font-bold tracking-tight mb-4">
+                Scrutiny vs. the alternatives
+              </h2>
+              <p className="text-muted-foreground text-lg">
+                See how Scrutiny compares to manual audits and generic accessibility scanners.
+              </p>
+            </div>
+          </FadeIn>
+
+          <FadeIn delay={100}>
+            <div className="overflow-x-auto rounded-xl border border-border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-card">
+                    <th className="text-left p-4 font-medium text-muted-foreground">Feature</th>
+                    <th className="p-4 font-semibold text-primary text-center">Scrutiny</th>
+                    <th className="p-4 font-medium text-muted-foreground text-center">Manual Audit</th>
+                    <th className="p-4 font-medium text-muted-foreground text-center">A11y Scanners</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {[
+                    { feature: "Full UX audit coverage", scrutiny: true, manual: true, scanner: false },
+                    { feature: "Accessibility checks", scrutiny: true, manual: true, scanner: true },
+                    { feature: "User journey analysis", scrutiny: true, manual: true, scanner: false },
+                    { feature: "AI-powered insights", scrutiny: true, manual: false, scanner: false },
+                    { feature: "Product knowledge graph", scrutiny: true, manual: false, scanner: false },
+                    { feature: "Automated screenshots", scrutiny: true, manual: false, scanner: false },
+                    { feature: "Results in minutes", scrutiny: true, manual: false, scanner: true },
+                    { feature: "Continuous monitoring", scrutiny: true, manual: false, scanner: true },
+                    { feature: "Issue tracker integration", scrutiny: true, manual: false, scanner: false },
+                    { feature: "PDF report export", scrutiny: true, manual: true, scanner: false },
+                  ].map((row) => (
+                    <tr key={row.feature} className="hover:bg-card/50 transition-colors">
+                      <td className="p-4 font-medium">{row.feature}</td>
+                      <td className="p-4 text-center">
+                        {row.scrutiny ? (
+                          <Check className="w-5 h-5 text-green-500 mx-auto" />
+                        ) : (
+                          <X className="w-5 h-5 text-zinc-600 mx-auto" />
+                        )}
+                      </td>
+                      <td className="p-4 text-center">
+                        {row.manual ? (
+                          <Check className="w-5 h-5 text-green-500 mx-auto" />
+                        ) : (
+                          <X className="w-5 h-5 text-zinc-600 mx-auto" />
+                        )}
+                      </td>
+                      <td className="p-4 text-center">
+                        {row.scanner ? (
+                          <Check className="w-5 h-5 text-green-500 mx-auto" />
+                        ) : (
+                          <X className="w-5 h-5 text-zinc-600 mx-auto" />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </FadeIn>
+        </div>
+      </section>
+
       {/* FAQ */}
       <section id="faq" className="py-20 sm:py-32">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
