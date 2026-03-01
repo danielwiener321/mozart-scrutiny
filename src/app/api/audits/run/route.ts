@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callLLM } from "@/lib/llm";
 
+// Vercel Hobby allows up to 60s — audits with multiple LLM calls need this
+export const maxDuration = 60;
+
 interface FindingFromAI {
   severity: "critical" | "major" | "minor" | "cosmetic";
   category: "functional" | "ux" | "accessibility" | "performance" | "visual";

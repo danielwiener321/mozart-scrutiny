@@ -620,11 +620,15 @@ function AuditsTab({ projectId }: { projectId: string }) {
     setRunning(true);
     setRunError("");
     try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 55000); // 55s timeout (Vercel limit is 60s)
       const res = await fetch("/api/audits/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId }),
+        signal: controller.signal,
       });
+      clearTimeout(timeout);
       const data = await res.json();
       if (res.ok) {
         router.push(
@@ -636,7 +640,12 @@ function AuditsTab({ projectId }: { projectId: string }) {
         setRunning(false);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to run audit. Please try again.";
+      let msg = "Failed to run audit. Please try again.";
+      if (err instanceof DOMException && err.name === "AbortError") {
+        msg = "Audit timed out — your project may have too many journeys/steps for a single run. Try selecting fewer journeys.";
+      } else if (err instanceof Error) {
+        msg = err.message;
+      }
       toast.error(msg);
       setRunError(msg);
       setRunning(false);
