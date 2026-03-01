@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -15,10 +15,12 @@ import {
   MousePointerClick,
   Navigation,
   GitBranch,
-  Filter,
   X,
   Sparkles,
   Zap,
+  Info,
+  ArrowRight,
+  Route,
 } from "lucide-react";
 
 interface KnowledgeItem {
@@ -97,6 +99,7 @@ export default function KnowledgeGraphPage() {
   const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
   const [extracting, setExtracting] = useState(false);
   const [extractResult, setExtractResult] = useState<string | null>(null);
+  const [showInfo, setShowInfo] = useState(true);
   const supabase = createClient();
 
   useEffect(() => {
@@ -136,8 +139,7 @@ export default function KnowledgeGraphPage() {
       if (res.ok) {
         setItems(data.results);
       }
-    } catch (err) {
-      console.error("Knowledge search failed:", err);
+    } catch {
       // Fallback to full list
     }
     setSearching(false);
@@ -152,14 +154,13 @@ export default function KnowledgeGraphPage() {
       });
       const data = await res.json();
       if (res.ok) {
-        setExtractResult(`Extracted ${data.featuresExtracted} features.`);
+        setExtractResult(`Extracted ${data.featuresExtracted} features from crawled pages.`);
         loadData();
       } else {
         setExtractResult(`Error: ${data.error}`);
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Feature extraction failed";
-      setExtractResult(msg);
+    } catch {
+      setExtractResult("Feature extraction failed. Check your API key in Settings.");
     }
     setExtracting(false);
   }
@@ -199,7 +200,7 @@ export default function KnowledgeGraphPage() {
               Knowledge Graph
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Visual map of crawled pages, extracted features, and data sources
+              Your product&apos;s structure — pages, features, and how they connect
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -222,28 +223,86 @@ export default function KnowledgeGraphPage() {
         )}
       </div>
 
+      {/* Info Banner — explains WHY this matters */}
+      {showInfo && items.length > 0 && (
+        <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4">
+          <div className="flex items-start gap-3">
+            <Info size={18} className="text-blue-400 shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-blue-400">
+                Why the Knowledge Graph matters
+              </p>
+              <p className="text-sm text-muted-foreground mt-1">
+                The knowledge graph maps your product&apos;s structure — every page, feature, form, and navigation flow
+                discovered during crawling. This data powers AI-generated user journeys and enables smarter, more accurate
+                UX audits. The more complete your knowledge graph, the better your audit results.
+              </p>
+              <div className="flex items-center gap-3 mt-3">
+                {featureCount === 0 && pageCount > 0 && (
+                  <button
+                    onClick={handleExtractFeatures}
+                    disabled={extracting}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+                  >
+                    <Zap size={12} />
+                    Extract features from pages
+                  </button>
+                )}
+                <Link
+                  href={`/dashboard/projects/${projectId}/journeys`}
+                  className="inline-flex items-center gap-1.5 text-xs text-blue-400 hover:underline"
+                >
+                  <Route size={12} />
+                  Generate journeys from this data
+                  <ArrowRight size={10} />
+                </Link>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowInfo(false)}
+              className="text-muted-foreground hover:text-foreground shrink-0"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Stats */}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center gap-2 text-muted-foreground mb-1">
             <Globe size={14} />
-            <span className="text-xs font-medium uppercase">Pages</span>
+            <span className="text-xs font-medium uppercase">Pages Crawled</span>
           </div>
           <p className="text-xl font-bold">{pageCount}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {pageCount === 0 ? "Crawl your website to populate" : "HTML pages discovered"}
+          </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center gap-2 text-muted-foreground mb-1">
             <Sparkles size={14} />
-            <span className="text-xs font-medium uppercase">Features</span>
+            <span className="text-xs font-medium uppercase">Features Found</span>
           </div>
           <p className="text-xl font-bold">{featureCount}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {featureCount === 0 && pageCount > 0
+              ? "Click \"Extract Features\" to find them"
+              : featureCount === 0
+                ? "Features, forms, CTAs, and navigation"
+                : "Forms, CTAs, navigation, and features"}
+          </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center gap-2 text-muted-foreground mb-1">
             <GitBranch size={14} />
-            <span className="text-xs font-medium uppercase">Sources</span>
+            <span className="text-xs font-medium uppercase">Data Sources</span>
           </div>
           <p className="text-xl font-bold">{sourceCount}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {sourceCount === 0 ? "Crawl, GitHub, Linear, Jira..." : sources.join(", ")}
+          </p>
         </div>
       </div>
 
@@ -261,7 +320,7 @@ export default function KnowledgeGraphPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                placeholder="Search knowledge items..."
+                placeholder="Search pages, features, forms..."
                 className="w-full rounded-lg border border-border bg-input pl-9 pr-3 py-2 text-sm placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
@@ -341,19 +400,29 @@ export default function KnowledgeGraphPage() {
           <Loader2 size={24} className="animate-spin text-muted-foreground" />
         </div>
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 text-center">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-16 text-center">
           <Brain size={40} className="text-muted-foreground mb-4" />
           <h2 className="text-lg font-semibold">No knowledge items yet</h2>
-          <p className="text-sm text-muted-foreground mt-1 mb-4">
-            Crawl the website to start building the knowledge graph
+          <p className="text-sm text-muted-foreground mt-1 max-w-md">
+            The knowledge graph is empty. Start by crawling your website — this will map every page,
+            form, and navigation element. Then extract features for deeper analysis.
           </p>
-          <Link
-            href={`/dashboard/projects/${projectId}`}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-          >
-            <ArrowLeft size={16} />
-            Back to Project
-          </Link>
+          <div className="flex flex-col sm:flex-row items-center gap-3 mt-6">
+            <Link
+              href={`/dashboard/projects/${projectId}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              <Globe size={16} />
+              Crawl Website
+            </Link>
+            <Link
+              href={`/dashboard/projects/${projectId}/integrations`}
+              className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent"
+            >
+              <GitBranch size={16} />
+              Connect Integrations
+            </Link>
+          </div>
         </div>
       ) : viewMode === "graph" ? (
         <KnowledgeGraph
@@ -512,14 +581,14 @@ function KnowledgeGraph({
   selectedNode: KnowledgeItem | null;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [dimensions, setDimensions] = useState({ width: 900, height: 600 });
+  const [dimensions, setDimensions] = useState({ width: 900, height: 700 });
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
 
   useEffect(() => {
     function updateDimensions() {
       if (svgRef.current?.parentElement) {
         const rect = svgRef.current.parentElement.getBoundingClientRect();
-        setDimensions({ width: rect.width, height: Math.max(500, rect.width * 0.55) });
+        setDimensions({ width: rect.width, height: Math.max(600, rect.width * 0.7) });
       }
     }
     updateDimensions();
@@ -533,7 +602,8 @@ function KnowledgeGraph({
   return (
     <div className="rounded-xl border border-border bg-card overflow-hidden">
       {/* Legend */}
-      <div className="flex flex-wrap gap-3 px-4 py-3 border-b border-border bg-muted/30">
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border bg-muted/30">
+        <span className="text-xs text-muted-foreground font-medium mr-1">Legend:</span>
         {Object.entries(TYPE_COLORS).map(([type, color]) => {
           const count = items.filter((i) => i.type === type).length;
           if (count === 0) return null;
@@ -549,6 +619,9 @@ function KnowledgeGraph({
             </div>
           );
         })}
+        <span className="text-xs text-muted-foreground ml-auto">
+          Click a node to see details
+        </span>
       </div>
 
       <svg
@@ -576,6 +649,32 @@ function KnowledgeGraph({
             />
           );
         })}
+
+        {/* Cluster labels */}
+        {(() => {
+          const byType: Record<string, typeof nodes> = {};
+          for (const node of nodes) {
+            if (!byType[node.type]) byType[node.type] = [];
+            byType[node.type].push(node);
+          }
+          return Object.entries(byType).map(([type, typeNodes]) => {
+            const avgX =
+              typeNodes.reduce((sum, n) => sum + n.x, 0) / typeNodes.length;
+            const minY = Math.min(...typeNodes.map((n) => n.y));
+            return (
+              <text
+                key={`label-${type}`}
+                x={avgX}
+                y={minY - 18}
+                textAnchor="middle"
+                className="fill-muted-foreground text-[11px] font-semibold uppercase"
+                style={{ pointerEvents: "none" }}
+              >
+                {type}s ({typeNodes.length})
+              </text>
+            );
+          });
+        })()}
 
         {/* Nodes */}
         {nodes.map((node) => {
@@ -610,8 +709,8 @@ function KnowledgeGraph({
                   className="fill-foreground text-[10px] font-medium"
                   style={{ pointerEvents: "none" }}
                 >
-                  {node.label.length > 25
-                    ? node.label.substring(0, 25) + "..."
+                  {node.label.length > 30
+                    ? node.label.substring(0, 30) + "..."
                     : node.label}
                 </text>
               )}
@@ -650,15 +749,15 @@ function buildGraph(
     const clusterCy = cy + Math.sin(angle) * clusterRadius;
 
     // Place items in a spiral around the cluster center
-    const itemRadius = Math.min(80, Math.max(30, typeItems.length * 3));
+    const itemRadius = Math.min(100, Math.max(40, typeItems.length * 4));
 
     typeItems.forEach((item, idx) => {
       const itemAngle = (idx / Math.max(typeItems.length, 1)) * 2 * Math.PI;
       const dist = Math.min(
         itemRadius,
-        10 + idx * (itemRadius / Math.max(typeItems.length, 1))
+        12 + idx * (itemRadius / Math.max(typeItems.length, 1))
       );
-      const nodeRadius = type === "page" ? 6 : 8;
+      const nodeRadius = type === "page" ? 7 : 9;
 
       nodes.push({
         id: item.id,
@@ -681,7 +780,6 @@ function buildGraph(
 
   for (const feature of featureNodes) {
     if (!feature.url) continue;
-    // Find the closest matching page
     const matchingPage = pageNodes.find(
       (p) => p.url && feature.url && feature.url.startsWith(p.url.replace(/\/$/, ""))
     );
@@ -705,7 +803,6 @@ function buildGraph(
           const urlB = new URL(b.url);
           const pathA = urlA.pathname.split("/").filter(Boolean);
           const pathB = urlB.pathname.split("/").filter(Boolean);
-          // Connect if they share a parent path
           if (
             pathA.length > 0 &&
             pathB.length > 0 &&

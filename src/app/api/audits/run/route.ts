@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { chromium } from "playwright-core";
 import { callLLM } from "@/lib/llm";
 
 interface FindingFromAI {
@@ -12,75 +11,14 @@ interface FindingFromAI {
   heuristic: string;
 }
 
-interface AuthConfig {
-  method: "credentials" | "cookie" | "token" | "playwright";
-  login_url?: string;
-  username_selector?: string;
-  password_selector?: string;
-  submit_selector?: string;
-  username?: string;
-  password?: string;
-  cookie_name?: string;
-  cookie_value?: string;
-  cookie_domain?: string;
-  token_type?: string;
-  token_value?: string;
-  token_header?: string;
-  recorded_cookies?: string;
-  recorded_storage?: string;
-}
-
-/**
- * Apply authentication to a browser context based on the project's auth config.
- */
-async function applyAuth(
-  context: import("playwright-core").BrowserContext,
-  authConfig: AuthConfig,
-  projectUrl: string
-): Promise<void> {
-  if (authConfig.method === "cookie" && authConfig.cookie_name && authConfig.cookie_value) {
-    const url = new URL(projectUrl);
-    await context.addCookies([
-      {
-        name: authConfig.cookie_name,
-        value: authConfig.cookie_value,
-        domain: authConfig.cookie_domain || url.hostname,
-        path: "/",
-      },
-    ]);
-  } else if (authConfig.method === "token" && authConfig.token_value) {
-    const headerName = authConfig.token_header || "Authorization";
-    const tokenType = authConfig.token_type || "Bearer";
-    const headerValue = `${tokenType} ${authConfig.token_value}`;
-    await context.setExtraHTTPHeaders({ [headerName]: headerValue });
-  } else if (authConfig.method === "playwright" && authConfig.recorded_storage) {
-    try {
-      const storageState = JSON.parse(authConfig.recorded_storage);
-      if (storageState.cookies) {
-        await context.addCookies(storageState.cookies);
-      }
-    } catch {
-      // Invalid JSON, skip
-    }
-  } else if (authConfig.method === "credentials" && authConfig.login_url && authConfig.username && authConfig.password) {
-    const page = await context.newPage();
-    try {
-      await page.goto(authConfig.login_url, { waitUntil: "networkidle", timeout: 15000 });
-
-      const usernameSelector = authConfig.username_selector || "#username, #email, [name='email'], [type='email']";
-      const passwordSelector = authConfig.password_selector || "#password, [name='password'], [type='password']";
-      const submitSelector = authConfig.submit_selector || "button[type='submit']";
-
-      await page.locator(usernameSelector).first().fill(authConfig.username);
-      await page.locator(passwordSelector).first().fill(authConfig.password);
-      await page.locator(submitSelector).first().click();
-      await page.waitForLoadState("networkidle", { timeout: 10000 });
-    } catch {
-      // Auth attempt failed, continue without auth
-    } finally {
-      await page.close();
-    }
-  }
+interface KnowledgeItem {
+  id: string;
+  title: string | null;
+  content: string | null;
+  type: string;
+  source: string;
+  url: string | null;
+  metadata: Record<string, unknown>;
 }
 
 const NIELSEN_HEURISTICS = [
@@ -96,44 +34,187 @@ const NIELSEN_HEURISTICS = [
   "Help and Documentation",
 ];
 
-async function evaluateStepWithAI(
+/**
+ * Build a rich context string from knowledge items for a specific page URL.
+ * Includes page content (headings, forms, meta, images) and related features.
+ */
+function buildPageContext(
+  knowledgeItems: KnowledgeItem[],
+  pageUrl: string | null,
+  projectUrl: string
+): string {
+  let context = "";
+
+  // Find the best matching page
+  const pages = knowledgeItems.filter((k) => k.type === "page");
+  let matchedPage: KnowledgeItem | null = null;
+
+  if (pageUrl) {
+    // Exact match first
+    matchedPage = pages.find((p) => p.url === pageUrl) || null;
+    // Then prefix match
+    if (!matchedPage) {
+      matchedPage =
+        pages.find(
+          (p) => p.url && pageUrl.startsWith(p.url.replace(/\/$/, ""))
+        ) || null;
+    }
+  }
+
+  // Fall back to the project root page
+  if (!matchedPage) {
+    matchedPage =
+      pages.find((p) => p.url === projectUrl) ||
+      pages.find(
+        (p) => p.url && p.url.replace(/\/$/, "") === projectUrl.replace(/\/$/, "")
+      ) ||
+      pages[0] ||
+      null;
+  }
+
+  if (matchedPage) {
+    context += `\n--- Page: ${matchedPage.title || matchedPage.url || "Unknown"} ---\n`;
+    context += `URL: ${matchedPage.url || "N/A"}\n`;
+
+    if (matchedPage.content) {
+      try {
+        const parsed = JSON.parse(matchedPage.content);
+        if (parsed.headings && parsed.headings.length > 0) {
+          context += `Headings: ${parsed.headings.join(" | ")}\n`;
+        }
+        if (parsed.forms && parsed.forms.length > 0) {
+          context += `Forms (${parsed.forms.length}):\n`;
+          for (const form of parsed.forms) {
+            context += `  - Action: ${form.action || "inline"}, Method: ${form.method || "get"}, Fields: ${form.fields.join(", ")}\n`;
+          }
+        }
+        if (parsed.meta) {
+          const desc = parsed.meta.description || parsed.meta["og:description"];
+          if (desc) context += `Meta description: ${desc}\n`;
+        }
+        if (parsed.images && parsed.images.length > 0) {
+          const missingAlt = parsed.images.filter(
+            (img: { alt: string }) => !img.alt
+          ).length;
+          context += `Images: ${parsed.images.length} total, ${missingAlt} missing alt text\n`;
+        }
+      } catch {
+        context += `Content: ${matchedPage.content.substring(0, 500)}\n`;
+      }
+    }
+  }
+
+  // Add related features, nav items, forms, CTAs for this URL
+  const relatedFeatures = knowledgeItems.filter(
+    (k) =>
+      ["feature", "navigation", "form", "cta"].includes(k.type) &&
+      k.url &&
+      matchedPage?.url &&
+      k.url.startsWith(matchedPage.url.replace(/\/$/, ""))
+  );
+
+  if (relatedFeatures.length > 0) {
+    context += `\nRelated features on this page:\n`;
+    for (const f of relatedFeatures.slice(0, 10)) {
+      context += `  - [${f.type}] ${f.title || "Untitled"}: ${f.content?.substring(0, 200) || "N/A"}\n`;
+    }
+  }
+
+  return context;
+}
+
+/**
+ * Build an overview of the entire site's structure from knowledge items.
+ */
+function buildSiteOverview(knowledgeItems: KnowledgeItem[]): string {
+  const pages = knowledgeItems.filter((k) => k.type === "page");
+  const features = knowledgeItems.filter((k) => k.type === "feature");
+  const navItems = knowledgeItems.filter((k) => k.type === "navigation");
+  const forms = knowledgeItems.filter((k) => k.type === "form");
+  const ctas = knowledgeItems.filter((k) => k.type === "cta");
+
+  let overview = `Site structure: ${pages.length} pages, ${features.length} features, ${navItems.length} navigation items, ${forms.length} forms, ${ctas.length} CTAs\n`;
+
+  overview += "\nPages:\n";
+  for (const p of pages.slice(0, 25)) {
+    let info = `  - ${p.title || "Untitled"} (${p.url || "no URL"})`;
+    if (p.content) {
+      try {
+        const parsed = JSON.parse(p.content);
+        const details: string[] = [];
+        if (parsed.headings?.length) details.push(`${parsed.headings.length} headings`);
+        if (parsed.forms?.length) details.push(`${parsed.forms.length} forms`);
+        if (parsed.images?.length) details.push(`${parsed.images.length} images`);
+        if (details.length > 0) info += ` [${details.join(", ")}]`;
+      } catch {
+        // skip
+      }
+    }
+    overview += info + "\n";
+  }
+
+  if (features.length > 0) {
+    overview += "\nKey features:\n";
+    for (const f of features.slice(0, 15)) {
+      overview += `  - ${f.title || "Untitled"}: ${f.content?.substring(0, 100) || "N/A"}\n`;
+    }
+  }
+
+  return overview;
+}
+
+/**
+ * Evaluate a journey step using crawled knowledge + LLM (no browser needed).
+ */
+async function evaluateStepWithKnowledge(
   apiKey: string,
   provider: string,
-  screenshotBase64: string,
   stepAction: string,
   stepExpectedOutcome: string,
-  pageUrl: string,
   journeyName: string,
-  pageTitle: string
+  journeyPersona: string,
+  pageContext: string,
+  siteOverview: string
 ): Promise<FindingFromAI[]> {
-  const prompt = `You are an expert UX auditor. Analyze this screenshot of a web page and evaluate the UX quality for this specific user journey step.
+  const prompt = `You are an expert UX auditor performing a heuristic evaluation. You are analyzing a web application based on its crawled page structure (headings, forms, navigation, meta tags, images, features).
 
 Journey: ${journeyName}
+User persona: ${journeyPersona}
 Step action: ${stepAction}
 Expected outcome: ${stepExpectedOutcome}
-Current page URL: ${pageUrl}
-Page title: ${pageTitle}
 
-Evaluate against:
+${pageContext}
+
+${siteOverview}
+
+Evaluate this step against:
 1. Nielsen's 10 Usability Heuristics: ${NIELSEN_HEURISTICS.join(", ")}
-2. WCAG 2.2 AA accessibility guidelines
-3. Core Web Vitals / visual performance indicators
-4. Visual design consistency and clarity
+2. WCAG 2.2 AA accessibility guidelines (missing alt text, form labels, heading hierarchy, color contrast concerns)
+3. Information architecture and navigation clarity
+4. Form usability (field count, labels, error handling patterns)
+5. Content quality (clear headings, scannable content, helpful CTAs)
 
-For each issue you find, create a finding. Return a JSON array of findings. Each finding must have:
+Based on the page structure data above, identify REAL issues you can detect from this data. For example:
+- Images missing alt text = accessibility issue
+- Forms without clear labels = usability issue
+- Too many headings / poor hierarchy = information architecture issue
+- Missing meta description = SEO/discoverability issue
+- No clear CTA for the expected action = UX issue
+- Complex forms with too many fields = friction issue
+
+Do NOT invent issues you cannot verify from the data. Be specific about what you see.
+
+Return a JSON array of 0-5 findings. Each finding must have:
 - "severity": one of "critical", "major", "minor", "cosmetic"
 - "category": one of "functional", "ux", "accessibility", "performance", "visual"
 - "title": short descriptive title (max 80 chars)
-- "description": detailed description of the issue and its impact on users
+- "description": detailed description referencing specific page elements from the data
 - "suggested_fix": actionable fix recommendation
-- "heuristic": which heuristic or guideline is violated
+- "heuristic": which Nielsen heuristic or WCAG guideline is violated
 
-Be specific and actionable. Reference what you see in the screenshot. If the page looks good, return fewer findings. If there are clear issues, document them thoroughly.
-
-Return ONLY a valid JSON array, no other text. Return between 0 and 5 findings.`;
+Return ONLY a valid JSON array, no other text.`;
 
   const response = await callLLM(apiKey, provider, prompt, {
-    imageBase64: screenshotBase64,
     temperature: 0.3,
     maxTokens: 4000,
   });
@@ -143,9 +224,14 @@ Return ONLY a valid JSON array, no other text. Return between 0 and 5 findings.`
     if (!jsonMatch) return [];
     const findings: FindingFromAI[] = JSON.parse(jsonMatch[0]);
 
-    // Validate and sanitize
     const validSeverities = ["critical", "major", "minor", "cosmetic"];
-    const validCategories = ["functional", "ux", "accessibility", "performance", "visual"];
+    const validCategories = [
+      "functional",
+      "ux",
+      "accessibility",
+      "performance",
+      "visual",
+    ];
 
     return findings
       .filter(
@@ -188,7 +274,7 @@ export async function POST(request: NextRequest) {
   // Verify project ownership
   const { data: project } = await supabase
     .from("projects")
-    .select("id, url, name, auth_config")
+    .select("id, url, name, product_summary")
     .eq("id", projectId)
     .eq("user_id", user.id)
     .single();
@@ -199,7 +285,10 @@ export async function POST(request: NextRequest) {
 
   if (!project.url) {
     return NextResponse.json(
-      { error: "Project has no URL configured. Set a URL before running an audit." },
+      {
+        error:
+          "Project has no URL configured. Set a URL in project settings before running an audit.",
+      },
       { status: 400 }
     );
   }
@@ -213,18 +302,40 @@ export async function POST(request: NextRequest) {
     .limit(1);
 
   if (!llmKeys || llmKeys.length === 0) {
-    console.log(`[scrutiny] POST /api/audits/run — no LLM key found for user=${user.id}`);
+    console.log(
+      `[scrutiny] POST /api/audits/run — no LLM key found for user=${user.id}`
+    );
     return NextResponse.json(
-      { error: "No valid LLM API key found. Add one in Settings to enable AI-powered audits." },
+      {
+        error:
+          "No LLM API key found. Add your OpenAI, Anthropic, or Google API key in Settings to run audits.",
+      },
       { status: 400 }
     );
   }
 
   const llmKey = llmKeys[0];
-  if (llmKey.is_valid === null) {
-    console.log(`[scrutiny] POST /api/audits/run — falling back to unvalidated key provider=${llmKey.provider}`);
+  console.log(
+    `[scrutiny] POST /api/audits/run — using LLM provider=${llmKey.provider}`
+  );
+
+  // Fetch knowledge items for this project
+  const { data: knowledgeItems } = await supabase
+    .from("knowledge_items")
+    .select("id, title, content, type, source, url, metadata")
+    .eq("project_id", projectId)
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (!knowledgeItems || knowledgeItems.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "No knowledge data found. Crawl your website first to build the knowledge graph, then run the audit.",
+      },
+      { status: 400 }
+    );
   }
-  console.log(`[scrutiny] POST /api/audits/run — using LLM provider=${llmKey.provider}`);
 
   // Fetch journeys (optionally filtered by journeyIds)
   let journeyQuery = supabase
@@ -241,7 +352,10 @@ export async function POST(request: NextRequest) {
 
   if (!journeys || journeys.length === 0) {
     return NextResponse.json(
-      { error: "No journeys found. Create or generate journeys before running an audit." },
+      {
+        error:
+          "No user journeys found. Generate journeys from the project overview first, then run the audit.",
+      },
       { status: 400 }
     );
   }
@@ -258,22 +372,27 @@ export async function POST(request: NextRequest) {
         journey_ids: journeys.map((j) => j.id),
         triggered_by: user.id,
         llm_provider: llmKey.provider,
-        uses_playwright: true,
+        knowledge_items_count: knowledgeItems.length,
       },
     })
     .select("id")
     .single();
 
   if (auditError || !audit) {
-    console.log(`[scrutiny] POST /api/audits/run — Supabase error creating audit: ${auditError?.message}`);
+    console.log(
+      `[scrutiny] POST /api/audits/run — Supabase error creating audit: ${auditError?.message}`
+    );
     return NextResponse.json(
-      { error: "Failed to create audit: " + (auditError?.message || "Unknown error") },
+      {
+        error:
+          "Failed to create audit record. Please try again or check your connection.",
+      },
       { status: 500 }
     );
   }
-  console.log(`[scrutiny] POST /api/audits/run — audit created id=${audit.id}`);
-
-  let browser;
+  console.log(
+    `[scrutiny] POST /api/audits/run — audit created id=${audit.id}`
+  );
 
   try {
     const allFindings: Array<{
@@ -290,31 +409,8 @@ export async function POST(request: NextRequest) {
       heuristic: string;
     }> = [];
 
-    // Launch Playwright browser
-    // Use chromium.launch() for local dev or connect to a remote browser service
-    try {
-      browser = await chromium.launch({
-        headless: true,
-        args: [
-          "--no-sandbox",
-          "--disable-setuid-sandbox",
-          "--disable-dev-shm-usage",
-          "--disable-gpu",
-        ],
-      });
-    } catch {
-      // If local Chromium not available, try connecting to remote or using chromium channel
-      try {
-        browser = await chromium.launch({
-          headless: true,
-          channel: "chrome",
-          args: ["--no-sandbox", "--disable-setuid-sandbox"],
-        });
-      } catch {
-        // Fall back to evaluation without screenshots if Playwright can't launch
-        browser = null;
-      }
-    }
+    // Build site overview once (shared across all evaluations)
+    const siteOverview = buildSiteOverview(knowledgeItems as KnowledgeItem[]);
 
     // Iterate through each journey
     for (const journey of journeys) {
@@ -326,123 +422,28 @@ export async function POST(request: NextRequest) {
 
       if (!steps || steps.length === 0) continue;
 
-      let page;
-      if (browser) {
-        const context = await browser.newContext({
-          viewport: { width: 1280, height: 800 },
-          userAgent:
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Scrutiny-UX-Auditor/1.0",
-        });
-
-        // Apply auth config if present
-        const authConfig = project.auth_config as AuthConfig | null;
-        if (authConfig) {
-          await applyAuth(context, authConfig, project.url);
-        }
-
-        page = await context.newPage();
-      }
-
-      let currentUrl = project.url;
-
       for (const step of steps) {
-        let screenshotBase64: string | undefined;
-        let screenshotUrl: string | null = null;
-        let pageTitle = "";
-        let pageUrl = currentUrl;
+        // Try to determine the relevant page URL from the step action
+        const urlFromAction = extractUrlFromAction(step.action, project.url);
 
-        if (page) {
-          try {
-            // Navigate to the URL if it's the first step or URL changed
-            if (step.step_order === 1) {
-              await page.goto(currentUrl, {
-                waitUntil: "networkidle",
-                timeout: 15000,
-              });
-            }
+        // Build page-specific context from knowledge items
+        const pageContext = buildPageContext(
+          knowledgeItems as KnowledgeItem[],
+          urlFromAction,
+          project.url
+        );
 
-            // Try to perform the action described in the step
-            await performStepAction(page, step.action);
-
-            // Wait for any navigation or updates
-            await page.waitForTimeout(1500);
-
-            // Capture current state
-            pageUrl = page.url();
-            pageTitle = await page.title();
-
-            // Take screenshot
-            const screenshotBuffer = await page.screenshot({
-              fullPage: false,
-              type: "png",
-            });
-            screenshotBase64 = screenshotBuffer.toString("base64");
-
-            currentUrl = pageUrl;
-          } catch {
-            // If action fails, still capture screenshot of current state
-            try {
-              const screenshotBuffer = await page.screenshot({
-                fullPage: false,
-                type: "png",
-              });
-              screenshotBase64 = screenshotBuffer.toString("base64");
-              pageUrl = page.url();
-              pageTitle = await page.title();
-            } catch {
-              // Screenshot also failed
-            }
-          }
-
-          // Upload screenshot to Supabase Storage
-          if (screenshotBase64) {
-            try {
-              const storagePath = `${user.id}/${audit.id}/${journey.id}-step${step.step_order}.png`;
-              const buffer = Buffer.from(screenshotBase64, "base64");
-              const { error: uploadError } = await supabase.storage
-                .from("screenshots")
-                .upload(storagePath, buffer, {
-                  contentType: "image/png",
-                  upsert: true,
-                });
-              if (!uploadError) {
-                const { data: urlData } = supabase.storage
-                  .from("screenshots")
-                  .getPublicUrl(storagePath);
-                screenshotUrl = urlData.publicUrl;
-              }
-            } catch {
-              // Upload failed, continue without screenshot URL
-            }
-          }
-        }
-
-        // AI evaluation of the step
-        let stepFindings: FindingFromAI[];
-
-        if (screenshotBase64) {
-          // Full AI evaluation with screenshot
-          stepFindings = await evaluateStepWithAI(
-            llmKey.api_key_encrypted,
-            llmKey.provider,
-            screenshotBase64,
-            step.action,
-            step.expected_outcome || "",
-            pageUrl,
-            journey.name,
-            pageTitle
-          );
-        } else {
-          // Text-only AI evaluation (no browser available)
-          stepFindings = await evaluateStepTextOnly(
-            llmKey.api_key_encrypted,
-            llmKey.provider,
-            step.action,
-            step.expected_outcome || "",
-            pageUrl,
-            journey.name
-          );
-        }
+        // AI evaluation using crawled knowledge
+        const stepFindings = await evaluateStepWithKnowledge(
+          llmKey.api_key_encrypted,
+          llmKey.provider,
+          step.action,
+          step.expected_outcome || "",
+          journey.name,
+          journey.persona || "General user",
+          pageContext,
+          siteOverview
+        );
 
         for (const finding of stepFindings) {
           allFindings.push({
@@ -453,24 +454,13 @@ export async function POST(request: NextRequest) {
             category: finding.category,
             title: finding.title,
             description: finding.description,
-            page_url: pageUrl,
-            screenshot_url: screenshotUrl,
+            page_url: urlFromAction || project.url,
+            screenshot_url: null,
             suggested_fix: finding.suggested_fix,
             heuristic: finding.heuristic,
           });
         }
       }
-
-      // Close context for this journey
-      if (page) {
-        await page.context().close();
-      }
-    }
-
-    // Close browser
-    if (browser) {
-      await browser.close();
-      browser = null;
     }
 
     // Insert all findings
@@ -480,7 +470,7 @@ export async function POST(request: NextRequest) {
         .insert(allFindings);
 
       if (findingsError) {
-        throw new Error("Failed to insert findings: " + findingsError.message);
+        throw new Error("Failed to save findings: " + findingsError.message);
       }
     }
 
@@ -503,7 +493,7 @@ export async function POST(request: NextRequest) {
       severityCounts[f.severity] = (severityCounts[f.severity] || 0) + 1;
     }
 
-    const summary = `Audit completed with Playwright + AI analysis. Found ${allFindings.length} issues across ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
+    const summary = `Audit completed using knowledge-based AI analysis. Found ${allFindings.length} issues across ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
 
     // Update audit as completed
     await supabase
@@ -516,7 +506,9 @@ export async function POST(request: NextRequest) {
       })
       .eq("id", audit.id);
 
-    console.log(`[scrutiny] POST /api/audits/run — completed audit=${audit.id} score=${score} findings=${allFindings.length}`);
+    console.log(
+      `[scrutiny] POST /api/audits/run — completed audit=${audit.id} score=${score} findings=${allFindings.length}`
+    );
     return NextResponse.json({
       auditId: audit.id,
       score,
@@ -524,15 +516,9 @@ export async function POST(request: NextRequest) {
       summary,
     });
   } catch (err) {
-    console.log(`[scrutiny] POST /api/audits/run — error: ${err instanceof Error ? err.message : err}`);
-    // Close browser if still open
-    if (browser) {
-      try {
-        await browser.close();
-      } catch {
-        // ignore
-      }
-    }
+    console.log(
+      `[scrutiny] POST /api/audits/run — error: ${err instanceof Error ? err.message : err}`
+    );
 
     // Mark audit as failed
     await supabase
@@ -540,14 +526,18 @@ export async function POST(request: NextRequest) {
       .update({
         status: "failed",
         summary:
-          err instanceof Error ? err.message : "Audit failed unexpectedly",
+          err instanceof Error
+            ? err.message
+            : "Audit failed unexpectedly. Please check your API key and try again.",
         completed_at: new Date().toISOString(),
       })
       .eq("id", audit.id);
 
     return NextResponse.json(
       {
-        error: err instanceof Error ? err.message : "Audit execution failed",
+        error: err instanceof Error
+          ? err.message
+          : "Audit failed unexpectedly. Please check your API key and try again.",
       },
       { status: 500 }
     );
@@ -555,168 +545,73 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * Attempt to perform a user action described in natural language
- * by mapping common verbs to Playwright actions.
+ * Try to extract a URL from the step action text.
+ * Looks for explicit URLs or page names that can be matched to the project URL.
  */
-async function performStepAction(
-  page: import("playwright-core").Page,
-  action: string
-): Promise<void> {
-  const lowerAction = action.toLowerCase();
+function extractUrlFromAction(
+  action: string,
+  projectUrl: string
+): string | null {
+  // Check for explicit URLs
+  const urlMatch = action.match(
+    /https?:\/\/[^\s"']+/i
+  );
+  if (urlMatch) return urlMatch[0];
 
-  // Try to extract target from the action description
-  const urlMatch = action.match(/(?:navigate|go|visit|open)\s+(?:to\s+)?["']?([^"'\s]+\.[^\s"']+)/i);
-  if (urlMatch) {
-    const target = urlMatch[1].startsWith("http") ? urlMatch[1] : `https://${urlMatch[1]}`;
-    await page.goto(target, { waitUntil: "networkidle", timeout: 15000 });
-    return;
-  }
-
-  // Click actions
-  if (lowerAction.includes("click")) {
-    const clickTarget = extractTarget(action, "click");
-    if (clickTarget) {
-      // Try multiple selectors
-      const selectors = [
-        `text="${clickTarget}"`,
-        `[aria-label="${clickTarget}"]`,
-        `button:has-text("${clickTarget}")`,
-        `a:has-text("${clickTarget}")`,
-        `[placeholder="${clickTarget}"]`,
-      ];
-      for (const selector of selectors) {
-        try {
-          const el = page.locator(selector).first();
-          if (await el.isVisible({ timeout: 2000 })) {
-            await el.click({ timeout: 3000 });
-            return;
-          }
-        } catch {
-          continue;
-        }
-      }
+  // Check for path references like "/pricing", "/about"
+  const pathMatch = action.match(
+    /(?:navigate|go|visit|open|click)\s+(?:to\s+)?(?:the\s+)?["']?\/([^"'\s]+)/i
+  );
+  if (pathMatch) {
+    try {
+      const url = new URL(`/${pathMatch[1]}`, projectUrl);
+      return url.href;
+    } catch {
+      // skip
     }
   }
 
-  // Type/fill actions
-  if (lowerAction.includes("type") || lowerAction.includes("enter") || lowerAction.includes("fill")) {
-    const inputTarget = extractTarget(action, "type");
-    if (inputTarget) {
-      try {
-        const input = page.locator(`input, textarea`).first();
-        if (await input.isVisible({ timeout: 2000 })) {
-          await input.fill("test@example.com");
-          return;
-        }
-      } catch {
-        // skip
-      }
-    }
-  }
-
-  // Scroll actions
-  if (lowerAction.includes("scroll")) {
-    await page.mouse.wheel(0, 300);
-    return;
-  }
-
-  // Navigation - go to URL
-  if (lowerAction.includes("navigate") || lowerAction.includes("go to") || lowerAction.includes("visit")) {
-    // Already handled above for explicit URLs
-    // For page names, try clicking nav links
-    const pageName = extractTarget(action, "navigate");
-    if (pageName) {
-      try {
-        await page.locator(`a:has-text("${pageName}")`).first().click({ timeout: 3000 });
-        return;
-      } catch {
-        // skip
-      }
-    }
-  }
-
-  // Default: wait and observe the current page
-  await page.waitForTimeout(500);
-}
-
-function extractTarget(action: string, verb: string): string | null {
-  // Try to extract quoted text first
-  const quotedMatch = action.match(/["']([^"']+)["']/);
-  if (quotedMatch) return quotedMatch[1];
-
-  // Try to extract text after common patterns
-  const patterns = [
-    new RegExp(`${verb}\\s+(?:on\\s+)?(?:the\\s+)?(.+?)(?:\\s+button|\\s+link|\\s+tab|\\s+in\\s|\\s+on\\s|$)`, "i"),
-    new RegExp(`(?:the\\s+)?["']?(.+?)["']?\\s+(?:button|link|tab|field|input)`, "i"),
+  // Check for page name references
+  const pageNames = [
+    "home",
+    "homepage",
+    "landing",
+    "pricing",
+    "about",
+    "contact",
+    "login",
+    "signin",
+    "sign-in",
+    "signup",
+    "sign-up",
+    "register",
+    "dashboard",
+    "settings",
+    "profile",
+    "account",
+    "checkout",
+    "cart",
+    "blog",
+    "docs",
+    "help",
+    "support",
+    "faq",
   ];
 
-  for (const pattern of patterns) {
-    const match = action.match(pattern);
-    if (match && match[1]) {
-      return match[1].trim().replace(/^["']|["']$/g, "");
+  const lowerAction = action.toLowerCase();
+  for (const name of pageNames) {
+    if (lowerAction.includes(name)) {
+      if (name === "home" || name === "homepage" || name === "landing") {
+        return projectUrl;
+      }
+      try {
+        const url = new URL(`/${name}`, projectUrl);
+        return url.href;
+      } catch {
+        // skip
+      }
     }
   }
 
   return null;
-}
-
-/**
- * Text-only AI evaluation fallback when Playwright is not available.
- */
-async function evaluateStepTextOnly(
-  apiKey: string,
-  provider: string,
-  stepAction: string,
-  stepExpectedOutcome: string,
-  pageUrl: string,
-  journeyName: string
-): Promise<FindingFromAI[]> {
-  const prompt = `You are an expert UX auditor. Based on the user journey step described below, identify potential UX issues that commonly occur on web pages during this type of interaction.
-
-Journey: ${journeyName}
-Step action: ${stepAction}
-Expected outcome: ${stepExpectedOutcome}
-Page URL: ${pageUrl}
-
-Evaluate against:
-1. Nielsen's 10 Usability Heuristics
-2. WCAG 2.2 AA accessibility guidelines
-3. Common performance issues
-4. Visual design best practices
-
-Return a JSON array of 1-3 potential findings. Each finding must have:
-- "severity": one of "critical", "major", "minor", "cosmetic"
-- "category": one of "functional", "ux", "accessibility", "performance", "visual"
-- "title": short descriptive title
-- "description": detailed description of the potential issue
-- "suggested_fix": actionable fix recommendation
-- "heuristic": which heuristic or guideline is relevant
-
-Return ONLY a valid JSON array, no other text.`;
-
-  const response = await callLLM(apiKey, provider, prompt, {
-    temperature: 0.4,
-    maxTokens: 3000,
-  });
-
-  try {
-    const jsonMatch = response.match(/\[[\s\S]*\]/);
-    if (!jsonMatch) return [];
-    const findings: FindingFromAI[] = JSON.parse(jsonMatch[0]);
-
-    const validSeverities = ["critical", "major", "minor", "cosmetic"];
-    const validCategories = ["functional", "ux", "accessibility", "performance", "visual"];
-
-    return findings
-      .filter(
-        (f) =>
-          f.title &&
-          f.description &&
-          validSeverities.includes(f.severity) &&
-          validCategories.includes(f.category)
-      )
-      .slice(0, 3);
-  } catch {
-    return [];
-  }
 }

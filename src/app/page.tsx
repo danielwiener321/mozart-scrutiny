@@ -47,9 +47,9 @@ const features = [
   },
   {
     icon: Eye,
-    title: "Visual Audit",
+    title: "Deep UX Analysis",
     description:
-      "Automated screenshots and visual regression detection catch UI inconsistencies humans miss.",
+      "AI evaluates every page's structure, forms, navigation, and content against Nielsen heuristics and WCAG guidelines.",
   },
   {
     icon: GitBranch,
@@ -181,7 +181,7 @@ const faqs = [
   {
     question: "Can I use my own AI API keys?",
     answer:
-      "Yes! Scrutiny supports Bring Your Own Key (BYOK) for OpenAI and Anthropic APIs. This gives you full control over costs and lets you use your existing enterprise agreements. You can configure API keys per-project in your project settings.",
+      "Yes! Scrutiny supports Bring Your Own Key (BYOK) for OpenAI, Anthropic, and Google AI APIs. This gives you full control over costs and lets you use your existing enterprise agreements. You can configure API keys in your account settings.",
   },
   {
     question: "How many pages can Scrutiny crawl?",
@@ -191,7 +191,7 @@ const faqs = [
   {
     question: "Does Scrutiny work with SPAs and dynamic content?",
     answer:
-      "Absolutely. Scrutiny uses a real browser engine (Playwright) to crawl your site, so it handles JavaScript-rendered content, SPAs, client-side routing, and dynamic elements just like a real user would experience them.",
+      "Scrutiny's crawler processes server-rendered HTML content from your pages. For SPAs with client-side rendering, Scrutiny works best when your pages include server-side rendered content or meta tags. We're continuously improving our crawler to handle more dynamic content patterns.",
   },
   {
     question: "Can I integrate findings into my existing workflow?",
@@ -762,7 +762,7 @@ export default function LandingPage() {
                     { feature: "User journey analysis", scrutiny: true, manual: true, scanner: false },
                     { feature: "AI-powered insights", scrutiny: true, manual: false, scanner: false },
                     { feature: "Product knowledge graph", scrutiny: true, manual: false, scanner: false },
-                    { feature: "Automated screenshots", scrutiny: true, manual: false, scanner: false },
+                    { feature: "Knowledge-based analysis", scrutiny: true, manual: false, scanner: false },
                     { feature: "Results in minutes", scrutiny: true, manual: false, scanner: true },
                     { feature: "Continuous monitoring", scrutiny: true, manual: false, scanner: true },
                     { feature: "Issue tracker integration", scrutiny: true, manual: false, scanner: false },
