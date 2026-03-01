@@ -20,10 +20,149 @@ export const DEMO_AUDIT = {
   completed_at: "2025-12-01T14:12:00Z",
 };
 
+export interface DemoJourney {
+  id: string;
+  name: string;
+  persona: string | null;
+  priority: string;
+}
+
+export interface DemoStep {
+  id: string;
+  journey_id: string;
+  step_order: number;
+  action: string;
+  expected_outcome: string | null;
+}
+
+export const DEMO_JOURNEYS: DemoJourney[] = [
+  {
+    id: "demo-journey-onboarding",
+    name: "Onboarding",
+    persona: "New User",
+    priority: "high",
+  },
+  {
+    id: "demo-journey-core",
+    name: "Core Workflow",
+    persona: "Project Manager",
+    priority: "high",
+  },
+  {
+    id: "demo-journey-settings",
+    name: "Settings & Account",
+    persona: "Any User",
+    priority: "medium",
+  },
+];
+
+export const DEMO_STEPS: DemoStep[] = [
+  // Onboarding (5 steps)
+  {
+    id: "ds-onb-1",
+    journey_id: "demo-journey-onboarding",
+    step_order: 1,
+    action: "Visit landing page and click Sign Up",
+    expected_outcome: "Registration form is displayed with clear fields",
+  },
+  {
+    id: "ds-onb-2",
+    journey_id: "demo-journey-onboarding",
+    step_order: 2,
+    action: "Complete the registration form",
+    expected_outcome: "Account is created and confirmation email is sent",
+  },
+  {
+    id: "ds-onb-3",
+    journey_id: "demo-journey-onboarding",
+    step_order: 3,
+    action: "Verify email and log in",
+    expected_outcome: "User is authenticated and redirected to dashboard",
+  },
+  {
+    id: "ds-onb-4",
+    journey_id: "demo-journey-onboarding",
+    step_order: 4,
+    action: "Complete the onboarding wizard",
+    expected_outcome: "User preferences are saved and first-run tips are shown",
+  },
+  {
+    id: "ds-onb-5",
+    journey_id: "demo-journey-onboarding",
+    step_order: 5,
+    action: "Create first project",
+    expected_outcome: "New project appears in the dashboard project list",
+  },
+  // Core Workflow (5 steps)
+  {
+    id: "ds-core-1",
+    journey_id: "demo-journey-core",
+    step_order: 1,
+    action: "Navigate to the dashboard",
+    expected_outcome: "Dashboard loads with charts, stats, and recent activity",
+  },
+  {
+    id: "ds-core-2",
+    journey_id: "demo-journey-core",
+    step_order: 2,
+    action: "Open the project list and browse projects",
+    expected_outcome: "All projects display with status, scores, and actions",
+  },
+  {
+    id: "ds-core-3",
+    journey_id: "demo-journey-core",
+    step_order: 3,
+    action: "Create a new project with details",
+    expected_outcome:
+      "Project is created and user is redirected to project page",
+  },
+  {
+    id: "ds-core-4",
+    journey_id: "demo-journey-core",
+    step_order: 4,
+    action: "View project analytics and audit results",
+    expected_outcome: "Charts and findings are displayed with filter options",
+  },
+  {
+    id: "ds-core-5",
+    journey_id: "demo-journey-core",
+    step_order: 5,
+    action: "Manage tasks and team assignments",
+    expected_outcome:
+      "Tasks can be created, assigned, and tracked with status updates",
+  },
+  // Settings (3 steps)
+  {
+    id: "ds-set-1",
+    journey_id: "demo-journey-settings",
+    step_order: 1,
+    action: "Navigate to the settings page",
+    expected_outcome: "Settings page loads with all configuration sections",
+  },
+  {
+    id: "ds-set-2",
+    journey_id: "demo-journey-settings",
+    step_order: 2,
+    action: "Update profile information and preferences",
+    expected_outcome:
+      "Changes are saved with confirmation and fields retain values",
+  },
+  {
+    id: "ds-set-3",
+    journey_id: "demo-journey-settings",
+    step_order: 3,
+    action: "Manage notification preferences and integrations",
+    expected_outcome:
+      "Notifications can be toggled per-channel with immediate effect",
+  },
+];
+
 export const DEMO_FINDINGS = [
   {
     id: "demo-finding-001",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-onboarding",
+    step_index: 2,
     title: "Missing form labels on checkout page",
     description:
       "The checkout page has 4 input fields (card number, expiry, CVV, billing address) that use placeholder text instead of visible labels. When the field is focused and placeholder disappears, users lose context of what information is expected. This violates WCAG 2.1 SC 1.3.1 (Info and Relationships) and creates accessibility barriers for screen reader users.",
@@ -37,6 +176,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-002",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 1,
     title: "Insufficient color contrast in sidebar navigation",
     description:
       "The sidebar navigation text uses #9ca3af on a #111827 background, resulting in a contrast ratio of 3.8:1. This fails WCAG AA requirements for normal text (minimum 4.5:1). Inactive nav items are particularly hard to read in bright ambient lighting conditions.",
@@ -50,6 +191,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-003",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 1,
     title: "Broken back-navigation on settings page",
     description:
       "After saving settings and clicking the browser back button, users are taken to the login page instead of the previous dashboard view. This appears to be caused by a full page reload after form submission that replaces the history entry.",
@@ -63,6 +206,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-004",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-onboarding",
+    step_index: 1,
     title: "Inconsistent button styles across navigation flows",
     description:
       "Primary action buttons use three different visual styles across the application: rounded with shadow on dashboard, flat with border on project pages, and pill-shaped on settings. This creates cognitive load and makes it harder for users to identify the primary action on each page.",
@@ -76,6 +221,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-005",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 1,
     title: "No loading state for data-heavy dashboard widgets",
     description:
       "The analytics dashboard renders empty chart containers for 2-3 seconds while data loads, with no visual feedback. Users may perceive this as a broken page or empty state rather than content that is loading.",
@@ -89,6 +236,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-006",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 3,
     title: "Form does not preserve data on validation error",
     description:
       "When the project creation form fails validation (e.g., duplicate project name), the page reloads and all form fields are cleared. Users must re-enter all information from scratch, which is frustrating especially for the description textarea.",
@@ -102,6 +251,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-007",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 2,
     title: "Missing keyboard navigation for dropdown menus",
     description:
       "Custom dropdown menus in the toolbar and filter bar cannot be navigated using keyboard arrow keys. Users can Tab to the dropdown trigger but cannot open or navigate options without a mouse.",
@@ -115,6 +266,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-008",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 5,
     title: "Images missing alt text on team member avatars",
     description:
       "Team member avatar images across the collaboration panel use empty alt attributes. Screen reader users cannot identify which team member is being displayed.",
@@ -122,12 +275,14 @@ export const DEMO_FINDINGS = [
     category: "accessibility",
     page_url: "https://app.acme.io/team",
     recommendation:
-      "Set meaningful alt text on avatar images, e.g., alt=\"Profile photo of Jane Smith\". For decorative avatars next to visible names, use alt=\"\" (empty but present) intentionally.",
+      'Set meaningful alt text on avatar images, e.g., alt="Profile photo of Jane Smith". For decorative avatars next to visible names, use alt="" (empty but present) intentionally.',
     created_at: "2025-12-01T14:08:30Z",
   },
   {
     id: "demo-finding-009",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 1,
     title: "Low contrast text in footer links",
     description:
       "Footer links use a very light gray (#6b7280) on white (#ffffff) background, resulting in a 4.2:1 contrast ratio. While close to the AA threshold, this fails for users with mild visual impairments.",
@@ -141,6 +296,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-010",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 4,
     title: "Tooltip truncation on small screens",
     description:
       "Info tooltips on the analytics dashboard overflow the viewport on screens narrower than 375px. The tooltip content is cut off and unreadable on mobile devices.",
@@ -154,6 +311,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-011",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 5,
     title: "Task creation modal lacks focus trap",
     description:
       "When the 'Create Task' modal is open, Tab key navigation moves focus to elements behind the modal overlay. This makes the modal difficult to use with keyboard only and violates modal dialog accessibility expectations.",
@@ -167,6 +326,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-012",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 2,
     title: "No confirmation before destructive actions",
     description:
       "The 'Delete Project' and 'Remove Team Member' actions execute immediately without confirmation. A single accidental click can cause permanent data loss.",
@@ -180,6 +341,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-013",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 1,
     title: "Notification bell has no unread count indicator",
     description:
       "The notification bell icon in the top bar does not show a badge or count of unread notifications. Users have no visual cue that new notifications are available without clicking the icon.",
@@ -193,6 +356,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-014",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 1,
     title: "Table not responsive on mobile viewport",
     description:
       "The project list table renders with horizontal scrolling on mobile screens, but the scroll indicator is not visible. Users don't realize they can scroll right to see additional columns (status, last updated, actions).",
@@ -206,6 +371,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-015",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-core",
+    step_index: 1,
     title: "Slow page transition between dashboard and projects",
     description:
       "Navigating from the dashboard to the projects page takes 1.8 seconds with no loading indicator. The page appears frozen during this time, leading to double-clicks and confused users.",
@@ -219,6 +386,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-016",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-onboarding",
+    step_index: 4,
     title: "Search input lacks clear button",
     description:
       "The global search input in the top bar has no 'X' button to clear the current search term. Users must manually select all text and delete it, which adds friction to the search workflow.",
@@ -232,6 +401,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-017",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 1,
     title: "Favicon missing for bookmarked tabs",
     description:
       "The application does not have a custom favicon. Browser tabs show the default document icon, making it hard to identify the Acme tab among multiple open tabs.",
@@ -245,6 +416,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-018",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 2,
     title: "Error messages use technical jargon",
     description:
       'API error messages are displayed directly to users (e.g., "422 Unprocessable Entity: unique constraint violation on projects.name"). Users cannot understand or act on these messages.',
@@ -258,6 +431,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-019",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 2,
     title: "Auto-save not indicated in settings",
     description:
       "The user profile settings page auto-saves changes but provides no visual confirmation. Users are unsure whether their changes were saved and may repeatedly click the save button.",
@@ -271,6 +446,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-020",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 3,
     title: "Date picker not localized",
     description:
       "The task due date picker always shows dates in MM/DD/YYYY format regardless of user locale. European users expect DD/MM/YYYY format, leading to date entry errors.",
@@ -284,6 +461,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-021",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-onboarding",
+    step_index: 5,
     title: "Empty state lacks guidance on analytics page",
     description:
       "When no data is available on the analytics page, it shows a blank white area with no explanation. New users don't understand why charts are empty or what they need to do to generate data.",
@@ -297,9 +476,11 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-022",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-onboarding",
+    step_index: 3,
     title: "Password field allows paste but shows warning",
     description:
-      "The login password field shows a yellow warning banner saying 'Pasting passwords is not recommended' when users paste from a password manager. This is misleading — pasting from password managers is actually the most secure practice.",
+      "The login password field shows a yellow warning banner saying 'Pasting passwords is not recommended' when users paste from a password manager. This is misleading \u2014 pasting from password managers is actually the most secure practice.",
     severity: "cosmetic",
     category: "ux",
     page_url: "https://app.acme.io/login",
@@ -310,6 +491,8 @@ export const DEMO_FINDINGS = [
   {
     id: "demo-finding-023",
     audit_id: "demo-audit-001",
+    journey_id: "demo-journey-settings",
+    step_index: 1,
     title: "Scrollbar styling inconsistent across browsers",
     description:
       "Custom scrollbar styles only apply in WebKit browsers (Chrome, Safari, Edge). Firefox shows the default system scrollbar, creating visual inconsistency for the ~8% of users on Firefox.",
@@ -340,6 +523,8 @@ export function getDemoStats() {
     project: DEMO_PROJECT,
     audit: DEMO_AUDIT,
     findings: DEMO_FINDINGS,
+    journeys: DEMO_JOURNEYS,
+    steps: DEMO_STEPS,
     stats: {
       projects: 1,
       audits: 1,

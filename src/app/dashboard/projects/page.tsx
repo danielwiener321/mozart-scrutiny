@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Plus, Globe, Calendar, ArrowRight, FolderKanban, Search, AlertTriangle } from "lucide-react";
+import { ProjectsSkeleton } from "@/components/projects-skeleton";
 
 interface Project {
   id: string;
@@ -89,14 +90,7 @@ export default function ProjectsPage() {
       </div>
 
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-40 animate-pulse rounded-xl border border-border bg-card"
-            />
-          ))}
-        </div>
+        <ProjectsSkeleton />
       ) : projects.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-16">
           <FolderKanban size={40} className="text-muted-foreground mb-4" />

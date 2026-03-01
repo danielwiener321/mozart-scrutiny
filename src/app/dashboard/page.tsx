@@ -11,6 +11,8 @@ import {
   FolderKanban,
   Settings,
 } from "lucide-react";
+import { DashboardSkeleton } from "@/components/dashboard-skeleton";
+import { Skeleton } from "@/components/skeleton";
 import {
   BarChart,
   Bar,
@@ -283,7 +285,7 @@ export default function DashboardHome() {
         <div className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-sm font-semibold mb-4">Severity Distribution</h2>
           {loading ? (
-            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+            <Skeleton variant="chart" />
           ) : (
             <div className="h-48">
               <ResponsiveContainer width="100%" height="100%">
@@ -328,7 +330,7 @@ export default function DashboardHome() {
         <div className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-sm font-semibold mb-4">UX Score Trend</h2>
           {loading ? (
-            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+            <Skeleton variant="chart" />
           ) : scoreTrend.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-48 text-center">
               <Search size={24} className="text-muted-foreground mb-2" />
@@ -374,7 +376,7 @@ export default function DashboardHome() {
         <div className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-sm font-semibold mb-4">Audits Over Time</h2>
           {loading ? (
-            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+            <Skeleton variant="chart" />
           ) : auditsOverTime.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-48 text-center">
               <Search size={24} className="text-muted-foreground mb-2" />
@@ -410,7 +412,7 @@ export default function DashboardHome() {
         <div className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-sm font-semibold mb-4">Category Breakdown</h2>
           {loading ? (
-            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+            <Skeleton variant="chart" />
           ) : categoryData.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-48 text-center">
               <Search size={24} className="text-muted-foreground mb-2" />

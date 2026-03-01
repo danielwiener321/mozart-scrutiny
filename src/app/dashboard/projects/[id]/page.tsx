@@ -27,6 +27,7 @@ import {
   Settings as SettingsIcon,
   GitCompare,
 } from "lucide-react";
+import { Skeleton } from "@/components/skeleton";
 
 interface Project {
   id: string;
@@ -252,18 +253,18 @@ export default function ProjectDetailPage() {
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="h-4 w-24 rounded bg-muted animate-pulse" />
-        <div className="h-8 w-64 rounded bg-muted animate-pulse" />
+        <Skeleton className="h-4 w-24" />
+        <Skeleton variant="heading" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="rounded-xl border border-border bg-card p-5">
-              <div className="h-3 w-16 rounded bg-muted animate-pulse mb-3" />
-              <div className="h-7 w-10 rounded bg-muted animate-pulse" />
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="rounded-xl border border-border bg-card p-5 space-y-3">
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-7 w-10" />
             </div>
           ))}
         </div>
-        <div className="h-40 rounded-xl border border-border bg-card animate-pulse" />
-        <div className="h-32 rounded-xl border border-border bg-card animate-pulse" />
+        <Skeleton variant="card" className="h-40" />
+        <Skeleton variant="card" className="h-32" />
       </div>
     );
   }

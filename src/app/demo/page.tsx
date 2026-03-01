@@ -4,21 +4,28 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  Search,
+  ArrowRight,
   AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Eye,
   FolderKanban,
   Globe,
-  CheckCircle2,
-  ArrowRight,
-  ExternalLink,
+  Beaker,
 } from "lucide-react";
-import { getDemoStats, DEMO_FINDINGS } from "@/components/demo-data";
+import {
+  getDemoStats,
+  DEMO_FINDINGS,
+  DEMO_JOURNEYS,
+  DEMO_STEPS,
+} from "@/components/demo-data";
 
-const severityColors: Record<string, string> = {
-  critical: "bg-red-500/10 text-red-500 border-red-500/20",
-  major: "bg-orange-500/10 text-orange-500 border-orange-500/20",
-  minor: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
-  cosmetic: "bg-indigo-500/10 text-indigo-400 border-indigo-500/20",
+const severityConfig: Record<string, { color: string; bg: string }> = {
+  critical: { color: "text-red-500", bg: "bg-red-500/10" },
+  major: { color: "text-orange-500", bg: "bg-orange-500/10" },
+  minor: { color: "text-yellow-500", bg: "bg-yellow-500/10" },
+  cosmetic: { color: "text-indigo-400", bg: "bg-indigo-500/10" },
 };
 
 const categoryLabels: Record<string, string> = {
@@ -31,15 +38,57 @@ const categoryLabels: Record<string, string> = {
 
 export default function DemoPage() {
   const demo = getDemoStats();
-  const [selectedSeverity, setSelectedSeverity] = useState<string | null>(null);
-  const [expandedFinding, setExpandedFinding] = useState<string | null>(null);
+  const [expandedJourneys, setExpandedJourneys] = useState<Set<string>>(
+    new Set(["demo-journey-onboarding"])
+  );
+  const [expandedFindings, setExpandedFindings] = useState<Set<string>>(
+    new Set()
+  );
 
-  const filteredFindings = selectedSeverity
-    ? DEMO_FINDINGS.filter((f) => f.severity === selectedSeverity)
-    : DEMO_FINDINGS;
+  function toggleJourney(id: string) {
+    const next = new Set(expandedJourneys);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setExpandedJourneys(next);
+  }
+
+  function toggleFinding(id: string) {
+    const next = new Set(expandedFindings);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setExpandedFindings(next);
+  }
+
+  function getScoreColor(score: number) {
+    if (score >= 80) return "text-green-500";
+    if (score >= 60) return "text-yellow-500";
+    if (score >= 40) return "text-orange-500";
+    return "text-red-500";
+  }
+
+  // Group findings by journey
+  const findingsByJourney: Record<string, typeof DEMO_FINDINGS> = {};
+  for (const f of DEMO_FINDINGS) {
+    const key = f.journey_id || "uncategorized";
+    if (!findingsByJourney[key]) findingsByJourney[key] = [];
+    findingsByJourney[key].push(f);
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      {/* Demo Mode Banner */}
+      <div className="bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-amber-500/20 border-b border-amber-500/30">
+        <div className="max-w-5xl mx-auto flex items-center justify-center gap-2 px-4 py-2.5">
+          <Beaker size={16} className="text-amber-500 shrink-0" />
+          <span className="text-sm font-medium text-amber-500">
+            Demo Mode
+          </span>
+          <span className="text-sm text-amber-500/70">
+            &mdash; This is sample data. Sign up to audit your own product.
+          </span>
+        </div>
+      </div>
+
       {/* Top bar */}
       <div className="sticky top-0 z-10 border-b border-border bg-background/80 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto flex items-center justify-between px-4 sm:px-6 h-14">
@@ -64,7 +113,7 @@ export default function DemoPage() {
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         {/* Project Header */}
         <div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
@@ -72,182 +121,249 @@ export default function DemoPage() {
             <span>Demo Project</span>
           </div>
           <h1 className="text-2xl font-bold">{demo.project.name}</h1>
+          <div className="flex items-center gap-3 mt-2">
+            <span className="flex items-center gap-1.5 text-sm text-green-500">
+              <CheckCircle2 size={16} />
+              Completed
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {new Date(demo.audit.created_at).toLocaleDateString()} at{" "}
+              {new Date(demo.audit.created_at).toLocaleTimeString()}
+            </span>
+          </div>
           <div className="flex items-center gap-1.5 text-sm text-muted-foreground mt-1">
             <Globe size={14} />
             <span>{demo.project.url}</span>
           </div>
-          <p className="text-sm text-muted-foreground mt-2 max-w-2xl">
-            {demo.project.description}
-          </p>
         </div>
 
-        {/* Stats */}
-        <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-border bg-card p-5 text-center">
-            <div className="relative mx-auto h-20 w-20 mb-2">
-              <svg className="h-full w-full -rotate-90" viewBox="0 0 120 120">
-                <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" strokeWidth="8" className="text-muted" />
-                <circle
-                  cx="60" cy="60" r="52" fill="none" stroke="currentColor" strokeWidth="8"
-                  strokeDasharray={`${(demo.audit.score / 100) * 327} 327`}
-                  strokeLinecap="round"
-                  className="text-yellow-500"
-                />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-2xl font-bold">{demo.audit.score}</span>
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">UX Health Score</p>
-          </div>
-
+        {/* Score + summary stat cards */}
+        <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
           <div className="rounded-xl border border-border bg-card p-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-blue-500/10 p-2">
-                <FolderKanban size={20} className="text-blue-500" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">42</p>
-                <p className="text-sm text-muted-foreground">Pages Audited</p>
-              </div>
-            </div>
+            <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
+              UX Score
+            </p>
+            <p
+              className={`text-3xl font-bold ${getScoreColor(demo.audit.score)}`}
+            >
+              {demo.audit.score}
+            </p>
           </div>
-
           <div className="rounded-xl border border-border bg-card p-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-green-500/10 p-2">
-                <Search size={20} className="text-green-500" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{demo.stats.audits}</p>
-                <p className="text-sm text-muted-foreground">Audits Run</p>
-              </div>
-            </div>
+            <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
+              Total Findings
+            </p>
+            <p className="text-3xl font-bold">{DEMO_FINDINGS.length}</p>
           </div>
-
           <div className="rounded-xl border border-border bg-card p-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-orange-500/10 p-2">
-                <AlertTriangle size={20} className="text-orange-500" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{demo.stats.findings}</p>
-                <p className="text-sm text-muted-foreground">Issues Found</p>
-              </div>
-            </div>
+            <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
+              Critical
+            </p>
+            <p className="text-3xl font-bold text-red-500">
+              {demo.severityCounts.critical || 0}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-5">
+            <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
+              Major
+            </p>
+            <p className="text-3xl font-bold text-orange-500">
+              {demo.severityCounts.major || 0}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-5">
+            <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
+              Minor
+            </p>
+            <p className="text-3xl font-bold text-yellow-500">
+              {demo.severityCounts.minor || 0}
+            </p>
           </div>
         </div>
 
-        {/* Severity Breakdown */}
-        <div className="rounded-xl border border-border bg-card p-6">
-          <h2 className="text-sm font-semibold mb-4">Severity Breakdown</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {Object.entries(demo.severityCounts).map(([severity, count]) => (
-              <button
-                key={severity}
-                onClick={() =>
-                  setSelectedSeverity(
-                    selectedSeverity === severity ? null : severity
-                  )
-                }
-                className={`rounded-lg border p-3 text-center transition-all ${
-                  selectedSeverity === severity
-                    ? severityColors[severity]
-                    : "border-border hover:border-primary/30"
-                }`}
-              >
-                <p className="text-2xl font-bold">{count}</p>
-                <p className="text-xs capitalize text-muted-foreground">
-                  {severity}
-                </p>
-              </button>
-            ))}
-          </div>
+        {/* Summary */}
+        <div className="rounded-xl border border-border bg-card p-5">
+          <p className="text-sm">{demo.audit.summary}</p>
         </div>
 
-        {/* Audit Summary */}
-        <div className="rounded-xl border border-border bg-card p-6">
-          <h2 className="text-sm font-semibold mb-2 flex items-center gap-2">
-            <CheckCircle2 size={16} className="text-green-500" />
-            Audit Summary
-          </h2>
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            {demo.audit.summary}
-          </p>
-        </div>
-
-        {/* Findings */}
+        {/* Journey-by-journey timeline */}
         <div>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold">
-              Findings ({filteredFindings.length})
-            </h2>
-            {selectedSeverity && (
-              <button
-                onClick={() => setSelectedSeverity(null)}
-                className="text-xs text-primary hover:underline"
-              >
-                Clear filter
-              </button>
-            )}
-          </div>
+          <h2 className="text-lg font-semibold mb-4">
+            Step-by-Step Audit Timeline
+          </h2>
           <div className="space-y-3">
-            {filteredFindings.map((finding) => (
-              <div
-                key={finding.id}
-                className="rounded-xl border border-border bg-card overflow-hidden"
-              >
-                <button
-                  onClick={() =>
-                    setExpandedFinding(
-                      expandedFinding === finding.id ? null : finding.id
-                    )
-                  }
-                  className="w-full flex items-start gap-3 px-5 py-4 text-left hover:bg-accent/30 transition-colors"
+            {DEMO_JOURNEYS.map((journey) => {
+              const journeySteps = DEMO_STEPS.filter(
+                (s) => s.journey_id === journey.id
+              );
+              const journeyFindings = findingsByJourney[journey.id] || [];
+              const isExpanded = expandedJourneys.has(journey.id);
+
+              return (
+                <div
+                  key={journey.id}
+                  className="rounded-xl border border-border bg-card overflow-hidden"
                 >
-                  <span
-                    className={`mt-0.5 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize shrink-0 ${
-                      severityColors[finding.severity]
-                    }`}
+                  <button
+                    onClick={() => toggleJourney(journey.id)}
+                    className="flex w-full items-center justify-between px-5 py-4 text-left hover:bg-accent/50 transition-colors"
                   >
-                    {finding.severity}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{finding.title}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className="text-xs text-muted-foreground capitalize">
-                        {categoryLabels[finding.category] || finding.category}
+                    <div className="flex items-center gap-3">
+                      {isExpanded ? (
+                        <ChevronDown
+                          size={16}
+                          className="text-muted-foreground"
+                        />
+                      ) : (
+                        <ChevronRight
+                          size={16}
+                          className="text-muted-foreground"
+                        />
+                      )}
+                      <div>
+                        <p className="text-sm font-semibold">{journey.name}</p>
+                        {journey.persona && (
+                          <p className="text-xs text-muted-foreground">
+                            Persona: {journey.persona}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-muted-foreground">
+                        {journeySteps.length} steps
                       </span>
-                      {finding.page_url && (
-                        <span className="text-xs text-muted-foreground truncate">
-                          {finding.page_url}
-                        </span>
+                      <span className="text-xs text-muted-foreground">
+                        {journeyFindings.length} findings
+                      </span>
+                      {journeyFindings.some(
+                        (f) => f.severity === "critical"
+                      ) && (
+                        <AlertTriangle size={14} className="text-red-500" />
                       )}
                     </div>
-                  </div>
-                </button>
-                {expandedFinding === finding.id && (
-                  <div className="border-t border-border px-5 py-4 space-y-4">
-                    <div>
-                      <h4 className="text-xs font-medium uppercase text-muted-foreground mb-1">
-                        Description
-                      </h4>
-                      <p className="text-sm text-muted-foreground leading-relaxed">
-                        {finding.description}
-                      </p>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="border-t border-border">
+                      <div className="divide-y divide-border">
+                        {journeySteps.map((step) => {
+                          const stepFindings = journeyFindings.filter(
+                            (f) => f.step_index === step.step_order
+                          );
+
+                          return (
+                            <div key={step.id} className="px-5 py-4">
+                              <div className="flex items-start gap-3">
+                                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                                  {step.step_order}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-sm font-medium">
+                                    {step.action}
+                                  </p>
+                                  {step.expected_outcome && (
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                      Expected: {step.expected_outcome}
+                                    </p>
+                                  )}
+
+                                  {stepFindings.length > 0 && (
+                                    <div className="mt-3 space-y-2">
+                                      {stepFindings.map((finding) => {
+                                        const sev =
+                                          severityConfig[finding.severity] ||
+                                          severityConfig.minor;
+                                        const isFindingExpanded =
+                                          expandedFindings.has(finding.id);
+
+                                        return (
+                                          <div
+                                            key={finding.id}
+                                            className="rounded-lg border border-border bg-muted/30"
+                                          >
+                                            <button
+                                              onClick={() =>
+                                                toggleFinding(finding.id)
+                                              }
+                                              className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent/30 transition-colors rounded-lg"
+                                            >
+                                              <span
+                                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${sev.bg} ${sev.color}`}
+                                              >
+                                                {finding.severity}
+                                              </span>
+                                              <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                                {categoryLabels[
+                                                  finding.category
+                                                ] || finding.category}
+                                              </span>
+                                              <span className="text-sm truncate flex-1">
+                                                {finding.title}
+                                              </span>
+                                              <Eye
+                                                size={12}
+                                                className="text-muted-foreground shrink-0"
+                                              />
+                                            </button>
+
+                                            {isFindingExpanded && (
+                                              <div className="border-t border-border px-3 py-3 space-y-3">
+                                                {finding.description && (
+                                                  <div>
+                                                    <h4 className="text-xs font-medium text-muted-foreground uppercase mb-1">
+                                                      Description
+                                                    </h4>
+                                                    <p className="text-sm">
+                                                      {finding.description}
+                                                    </p>
+                                                  </div>
+                                                )}
+                                                {finding.page_url && (
+                                                  <div>
+                                                    <h4 className="text-xs font-medium text-muted-foreground uppercase mb-1">
+                                                      Page
+                                                    </h4>
+                                                    <p className="text-sm text-primary">
+                                                      {finding.page_url}
+                                                    </p>
+                                                  </div>
+                                                )}
+                                                {finding.recommendation && (
+                                                  <div>
+                                                    <h4 className="text-xs font-medium text-muted-foreground uppercase mb-1">
+                                                      Recommendation
+                                                    </h4>
+                                                    <p className="text-sm">
+                                                      {finding.recommendation}
+                                                    </p>
+                                                  </div>
+                                                )}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+
+                                  {stepFindings.length === 0 && (
+                                    <p className="mt-2 flex items-center gap-1.5 text-xs text-green-500">
+                                      <CheckCircle2 size={12} />
+                                      No issues found
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="text-xs font-medium uppercase text-muted-foreground mb-1">
-                        Recommendation
-                      </h4>
-                      <p className="text-sm text-muted-foreground leading-relaxed">
-                        {finding.recommendation}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 

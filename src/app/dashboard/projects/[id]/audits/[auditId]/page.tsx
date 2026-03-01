@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -19,7 +20,9 @@ import {
   BarChart3,
   Ticket,
   ImageIcon,
+  Radio,
 } from "lucide-react";
+import { AuditDetailSkeleton } from "@/components/audit-detail-skeleton";
 
 interface Audit {
   id: string;
@@ -132,7 +135,89 @@ export default function AuditDetailPage() {
   );
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [exporting, setExporting] = useState<string | null>(null);
+  const [isLive, setIsLive] = useState(false);
+  const channelRef = useRef<RealtimeChannel | null>(null);
   const supabase = createClient();
+
+  // Real-time subscription for running audits
+  const setupRealtime = useCallback(() => {
+    // Clean up existing channel
+    if (channelRef.current) {
+      supabase.removeChannel(channelRef.current);
+      channelRef.current = null;
+    }
+
+    const channel = supabase
+      .channel(`audit-${auditId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "audits",
+          filter: `id=eq.${auditId}`,
+        },
+        (payload) => {
+          const updated = payload.new as Audit;
+          setAudit(updated);
+          // Auto-stop when audit finishes
+          if (updated.status === "completed" || updated.status === "failed" || updated.status === "cancelled") {
+            setIsLive(false);
+            if (channelRef.current) {
+              supabase.removeChannel(channelRef.current);
+              channelRef.current = null;
+            }
+            if (updated.status === "completed") {
+              toast.success("Audit completed!");
+              // Reload findings to get final set
+              supabase
+                .from("findings")
+                .select("*")
+                .eq("audit_id", auditId)
+                .order("created_at")
+                .then(({ data }) => {
+                  if (data) setFindings(data);
+                });
+            }
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "findings",
+          filter: `audit_id=eq.${auditId}`,
+        },
+        (payload) => {
+          const newFinding = payload.new as Finding;
+          setFindings((prev) => {
+            if (prev.some((f) => f.id === newFinding.id)) return prev;
+            return [...prev, newFinding];
+          });
+        }
+      )
+      .subscribe((status) => {
+        setIsLive(status === "SUBSCRIBED");
+      });
+
+    channelRef.current = channel;
+  }, [auditId, supabase]);
+
+  // Start/stop realtime based on audit status
+  useEffect(() => {
+    if (audit && (audit.status === "running" || audit.status === "pending")) {
+      setupRealtime();
+    }
+    return () => {
+      if (channelRef.current) {
+        supabase.removeChannel(channelRef.current);
+        channelRef.current = null;
+        setIsLive(false);
+      }
+    };
+  }, [audit?.status, setupRealtime]);
 
   useEffect(() => {
     async function load() {
@@ -247,24 +332,7 @@ export default function AuditDetailPage() {
   }
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="h-6 w-32 rounded bg-muted animate-pulse" />
-        <div className="h-8 w-64 rounded bg-muted animate-pulse" />
-        <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="rounded-xl border border-border bg-card p-5">
-              <div className="h-3 w-16 rounded bg-muted animate-pulse mb-2" />
-              <div className="h-8 w-12 rounded bg-muted animate-pulse" />
-            </div>
-          ))}
-        </div>
-        <div className="h-20 rounded-xl border border-border bg-card animate-pulse" />
-        {[1, 2, 3].map((i) => (
-          <div key={i} className="h-16 rounded-xl border border-border bg-card animate-pulse" />
-        ))}
-      </div>
-    );
+    return <AuditDetailSkeleton />;
   }
 
   if (!audit) {
@@ -314,6 +382,12 @@ export default function AuditDetailPage() {
                 {status.icon}
                 {status.label}
               </span>
+              {isLive && audit.status === "running" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-2.5 py-0.5 text-xs font-medium text-green-500">
+                  <Radio size={10} className="animate-pulse" />
+                  Live
+                </span>
+              )}
               {audit.started_at && (
                 <span className="text-xs text-muted-foreground">
                   {new Date(audit.started_at).toLocaleDateString()} at{" "}
@@ -414,6 +488,26 @@ export default function AuditDetailPage() {
           </p>
         </div>
       </div>
+
+      {/* Live progress indicator when running */}
+      {(audit.status === "running" || audit.status === "pending") && (
+        <div className="rounded-xl border border-blue-500/30 bg-blue-500/5 p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Loader2 size={16} className="animate-spin text-blue-500" />
+              <span className="text-sm font-medium text-blue-500">
+                Audit in progress
+              </span>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {findings.length} finding{findings.length !== 1 ? "s" : ""} found so far
+            </span>
+          </div>
+          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+            <div className="h-full rounded-full bg-blue-500 animate-pulse" style={{ width: "100%" }} />
+          </div>
+        </div>
+      )}
 
       {audit.summary && (
         <div className="rounded-xl border border-border bg-card p-5">
