@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { callLLM } from "@/lib/llm";
 
 interface KnowledgeItem {
   id: string;
@@ -8,64 +9,6 @@ interface KnowledgeItem {
   type: string;
   source: string;
   url: string | null;
-}
-
-async function callLLM(
-  apiKey: string,
-  provider: string,
-  prompt: string
-): Promise<string> {
-  if (provider === "openai") {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.3,
-        max_tokens: 2000,
-      }),
-    });
-    if (!res.ok) throw new Error(`OpenAI API error: ${res.status}`);
-    const data = await res.json();
-    return data.choices[0].message.content;
-  } else if (provider === "anthropic") {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "claude-haiku-4-5-20251001",
-        max_tokens: 2000,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-    if (!res.ok) throw new Error(`Anthropic API error: ${res.status}`);
-    const data = await res.json();
-    return data.content[0].text;
-  } else if (provider === "google") {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.3, maxOutputTokens: 2000 },
-        }),
-      }
-    );
-    if (!res.ok) throw new Error(`Google API error: ${res.status}`);
-    const data = await res.json();
-    return data.candidates[0].content.parts[0].text;
-  }
-  throw new Error(`Unsupported provider: ${provider}`);
 }
 
 export async function POST(
@@ -205,7 +148,8 @@ Keep it concise (3-5 paragraphs). Write in third person. Do not use markdown hea
     const summary = await callLLM(
       llmKey.api_key_encrypted,
       llmKey.provider,
-      prompt
+      prompt,
+      { temperature: 0.3, maxTokens: 2000 }
     );
 
     // Store summary on the project record

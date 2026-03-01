@@ -48,6 +48,24 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
 
+  // Create crawl job record
+  const { data: crawlJob, error: crawlJobError } = await supabase
+    .from("crawl_jobs")
+    .insert({
+      project_id: projectId,
+      status: "running",
+      started_at: new Date().toISOString(),
+    })
+    .select("id")
+    .single();
+
+  if (crawlJobError || !crawlJob) {
+    return NextResponse.json(
+      { error: "Failed to create crawl job" },
+      { status: 500 }
+    );
+  }
+
   try {
     const baseUrl = new URL(url);
     const visited = new Set<string>();
@@ -161,6 +179,17 @@ export async function POST(request: NextRequest) {
           meta,
           images: images.slice(0, 20),
         });
+
+        // Update crawl job progress periodically
+        if (results.length % 5 === 0) {
+          await supabase
+            .from("crawl_jobs")
+            .update({
+              pages_found: visited.size + toVisit.length,
+              pages_crawled: results.length,
+            })
+            .eq("id", crawlJob.id);
+        }
       } catch {
         // Skip failed pages
         continue;
@@ -202,6 +231,15 @@ export async function POST(request: NextRequest) {
         .insert(knowledgeItems);
 
       if (insertError) {
+        await supabase
+          .from("crawl_jobs")
+          .update({
+            status: "failed",
+            error: `Failed to store results: ${insertError.message}`,
+            completed_at: new Date().toISOString(),
+          })
+          .eq("id", crawlJob.id);
+
         return NextResponse.json(
           { error: `Failed to store results: ${insertError.message}` },
           { status: 500 }
@@ -209,11 +247,33 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Mark crawl job complete
+    await supabase
+      .from("crawl_jobs")
+      .update({
+        status: "completed",
+        pages_found: visited.size,
+        pages_crawled: results.length,
+        completed_at: new Date().toISOString(),
+      })
+      .eq("id", crawlJob.id);
+
     return NextResponse.json({
+      crawlJobId: crawlJob.id,
       pagesProcessed: results.length,
       totalPagesFound: visited.size,
     });
   } catch (err) {
+    // Mark crawl job failed
+    await supabase
+      .from("crawl_jobs")
+      .update({
+        status: "failed",
+        error: err instanceof Error ? err.message : "Crawl failed",
+        completed_at: new Date().toISOString(),
+      })
+      .eq("id", crawlJob.id);
+
     return NextResponse.json(
       {
         error: err instanceof Error ? err.message : "Crawl failed",

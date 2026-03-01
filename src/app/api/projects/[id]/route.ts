@@ -1,6 +1,56 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { data: project, error } = await supabase
+    .from("projects")
+    .select("*")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .single();
+
+  if (error || !project) {
+    return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  // Fetch counts for related entities
+  const [journeysRes, auditsRes, knowledgeRes] = await Promise.all([
+    supabase
+      .from("journeys")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", id),
+    supabase
+      .from("audits")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", id),
+    supabase
+      .from("knowledge_items")
+      .select("id", { count: "exact", head: true })
+      .eq("project_id", id),
+  ]);
+
+  return NextResponse.json({
+    ...project,
+    _counts: {
+      journeys: journeysRes.count || 0,
+      audits: auditsRes.count || 0,
+      knowledgeItems: knowledgeRes.count || 0,
+    },
+  });
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }

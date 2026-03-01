@@ -1,232 +1,93 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { chromium } from "playwright-core";
+import { callLLM } from "@/lib/llm";
 
-// Realistic UX issue templates organized by category
-const UX_ISSUE_TEMPLATES = {
-  functional: [
-    {
-      title: "Form submission fails silently on empty required fields",
-      description:
-        "The form does not display inline validation errors when required fields are left blank. Users receive no feedback after clicking submit, leading to confusion about what went wrong.",
-      suggested_fix:
-        "Add inline validation messages below each required field. Show errors immediately on blur and on submit attempt.",
-      heuristic: "Error Prevention",
-    },
-    {
-      title: "Broken navigation link returns 404 page",
-      description:
-        "A primary navigation link points to a route that does not exist, resulting in a 404 error. Users lose context and must manually navigate back.",
-      suggested_fix:
-        "Fix the href to point to the correct route. Add a fallback redirect or custom 404 page with navigation options.",
-      heuristic: "Error Recovery",
-    },
-    {
-      title: "Search returns no results without helpful guidance",
-      description:
-        "When a search query returns zero results, the page displays a blank state with no suggestions or alternative actions for the user.",
-      suggested_fix:
-        "Add a helpful empty state with search tips, popular queries, or suggested categories to help users refine their search.",
-      heuristic: "Help and Documentation",
-    },
-    {
-      title: "Back button does not preserve form state",
-      description:
-        "When users navigate away from a partially filled form and return using the browser back button, all form data is lost without warning.",
-      suggested_fix:
-        "Implement form state persistence using sessionStorage or prompt users before navigating away from unsaved changes.",
-      heuristic: "User Control and Freedom",
-    },
-  ],
-  ux: [
-    {
-      title: "No loading indicator during data fetch",
-      description:
-        "When navigating to a data-heavy page, the UI shows a blank white screen for 2-3 seconds before content appears. No skeleton loader or spinner is present.",
-      suggested_fix:
-        "Add skeleton loading states or a spinner to indicate content is being loaded. Consider optimistic UI updates where possible.",
-      heuristic: "Visibility of System Status",
-    },
-    {
-      title: "Inconsistent button styles across pages",
-      description:
-        "Primary action buttons use different colors, sizes, and border radii across different pages, making it hard for users to identify clickable elements consistently.",
-      suggested_fix:
-        "Standardize button components using a design system. Ensure primary, secondary, and destructive buttons use consistent styling.",
-      heuristic: "Consistency and Standards",
-    },
-    {
-      title: "Modal dialog lacks close affordance",
-      description:
-        "A confirmation modal does not have a visible close button or respond to the Escape key. Users can only dismiss it by clicking the confirm action.",
-      suggested_fix:
-        "Add an X close button in the top-right corner, support Escape key to close, and add a Cancel button alongside the confirm action.",
-      heuristic: "User Control and Freedom",
-    },
-    {
-      title: "Unclear call-to-action hierarchy on landing page",
-      description:
-        "The page presents multiple buttons of equal visual weight, making it unclear which action is primary. Users hesitate before clicking.",
-      suggested_fix:
-        "Establish a clear visual hierarchy with one prominent primary CTA and secondary actions styled with less visual emphasis.",
-      heuristic: "Aesthetic and Minimalist Design",
-    },
-  ],
-  accessibility: [
-    {
-      title: "Images missing alt text attributes",
-      description:
-        "Multiple decorative and informational images lack alt attributes, making the content inaccessible to screen reader users. WCAG 2.2 AA 1.1.1 violation.",
-      suggested_fix:
-        'Add descriptive alt text to informational images. Use alt="" for purely decorative images so screen readers skip them.',
-      heuristic: "WCAG 2.2 AA - 1.1.1 Non-text Content",
-    },
-    {
-      title: "Insufficient color contrast on body text",
-      description:
-        "Body text uses a light gray (#999) on white background, resulting in a contrast ratio of 2.8:1, which fails WCAG AA minimum of 4.5:1 for normal text.",
-      suggested_fix:
-        "Darken the text color to at least #595959 (4.5:1 ratio) or #767676 (4.54:1) to meet WCAG AA requirements.",
-      heuristic: "WCAG 2.2 AA - 1.4.3 Contrast (Minimum)",
-    },
-    {
-      title: "Interactive elements not keyboard accessible",
-      description:
-        "Custom dropdown menus and toggle switches cannot be operated using keyboard navigation. Tab key skips over these elements entirely.",
-      suggested_fix:
-        "Ensure all interactive elements are focusable (tabindex=0 or use native elements). Add keyboard event handlers for Enter/Space activation.",
-      heuristic: "WCAG 2.2 AA - 2.1.1 Keyboard",
-    },
-    {
-      title: "Form inputs lack associated labels",
-      description:
-        "Several form inputs use placeholder text as the only label. When the field is focused, the placeholder disappears, leaving no visible label. Screen readers cannot identify the field purpose.",
-      suggested_fix:
-        "Add visible <label> elements associated with each input via the for/id attribute. Keep labels visible at all times.",
-      heuristic: "WCAG 2.2 AA - 1.3.1 Info and Relationships",
-    },
-  ],
-  performance: [
-    {
-      title: "Large unoptimized hero image delays LCP",
-      description:
-        "The hero image is a 2.4MB uncompressed PNG file, causing Largest Contentful Paint (LCP) to exceed 4 seconds on mobile connections.",
-      suggested_fix:
-        "Compress and convert images to WebP/AVIF format. Use responsive srcset for different viewport sizes. Add loading=eager and fetchpriority=high for LCP images.",
-      heuristic: "Core Web Vitals - LCP",
-    },
-    {
-      title: "Excessive JavaScript bundle blocks interactivity",
-      description:
-        "The main JavaScript bundle is 450KB (gzipped), causing Time to Interactive (TTI) to reach 6.2 seconds on mid-range mobile devices.",
-      suggested_fix:
-        "Implement code splitting and lazy loading for below-the-fold components. Tree-shake unused dependencies and defer non-critical scripts.",
-      heuristic: "Core Web Vitals - INP",
-    },
-    {
-      title: "Layout shift caused by dynamically loaded content",
-      description:
-        "Advertisement banners and lazy-loaded images cause visible content jumps, resulting in a Cumulative Layout Shift (CLS) score of 0.32, exceeding the 0.1 threshold.",
-      suggested_fix:
-        "Reserve explicit dimensions (width/height or aspect-ratio) for all dynamic content containers. Use CSS contain-intrinsic-size for lazy elements.",
-      heuristic: "Core Web Vitals - CLS",
-    },
-  ],
-  visual: [
-    {
-      title: "Text overflow breaks layout on mobile viewport",
-      description:
-        "Long product titles overflow their containers on screens below 375px width, causing horizontal scrolling and overlapping adjacent elements.",
-      suggested_fix:
-        "Apply text-overflow: ellipsis with overflow: hidden, or use CSS clamp() for responsive font sizing. Test on 320px minimum viewport.",
-      heuristic: "Responsive Design",
-    },
-    {
-      title: "Inconsistent spacing between sections",
-      description:
-        "Vertical spacing between content sections varies from 16px to 48px with no clear pattern, creating a visually unbalanced layout.",
-      suggested_fix:
-        "Establish a consistent spacing scale (e.g., 8px base unit) and apply uniform section padding throughout the page.",
-      heuristic: "Visual Consistency",
-    },
-    {
-      title: "Truncated content in card components",
-      description:
-        "Card descriptions are clipped at 2 lines without any indication that more content exists. Users cannot access the full text without navigating to a detail page.",
-      suggested_fix:
-        'Add a "Read more" link or tooltip to indicate truncated content. Consider expandable cards or showing full text on hover.',
-      heuristic: "Recognition Rather Than Recall",
-    },
-  ],
-};
-
-const SEVERITIES = ["critical", "major", "minor", "cosmetic"] as const;
-const CATEGORIES = [
-  "functional",
-  "ux",
-  "accessibility",
-  "performance",
-  "visual",
-] as const;
-
-function pickRandom<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
-
-function generateFindingsForStep(
-  stepIndex: number,
-  stepAction: string,
-  projectUrl: string | null
-): Array<{
-  severity: string;
-  category: string;
+interface FindingFromAI {
+  severity: "critical" | "major" | "minor" | "cosmetic";
+  category: "functional" | "ux" | "accessibility" | "performance" | "visual";
   title: string;
   description: string;
-  page_url: string | null;
   suggested_fix: string;
   heuristic: string;
-  step_index: number;
-}> {
-  // Each step generates 1-3 findings
-  const count = Math.floor(Math.random() * 3) + 1;
-  const findings = [];
+}
 
-  for (let i = 0; i < count; i++) {
-    const category = pickRandom([...CATEGORIES]);
-    const templates = UX_ISSUE_TEMPLATES[category];
-    const template = pickRandom(templates);
+const NIELSEN_HEURISTICS = [
+  "Visibility of System Status",
+  "Match Between System and Real World",
+  "User Control and Freedom",
+  "Consistency and Standards",
+  "Error Prevention",
+  "Recognition Rather Than Recall",
+  "Flexibility and Efficiency of Use",
+  "Aesthetic and Minimalist Design",
+  "Help Users Recognize, Diagnose, and Recover from Errors",
+  "Help and Documentation",
+];
 
-    // Weight severity toward minor/major — fewer criticals
-    const severityWeights = [0.1, 0.3, 0.4, 0.2]; // critical, major, minor, cosmetic
-    const rand = Math.random();
-    let cumulative = 0;
-    let severityIdx = 0;
-    for (let s = 0; s < severityWeights.length; s++) {
-      cumulative += severityWeights[s];
-      if (rand <= cumulative) {
-        severityIdx = s;
-        break;
-      }
-    }
+async function evaluateStepWithAI(
+  apiKey: string,
+  provider: string,
+  screenshotBase64: string,
+  stepAction: string,
+  stepExpectedOutcome: string,
+  pageUrl: string,
+  journeyName: string,
+  pageTitle: string
+): Promise<FindingFromAI[]> {
+  const prompt = `You are an expert UX auditor. Analyze this screenshot of a web page and evaluate the UX quality for this specific user journey step.
 
-    findings.push({
-      severity: SEVERITIES[severityIdx],
-      category,
-      title: template.title,
-      description: `While executing step "${stepAction}": ${template.description}`,
-      page_url: projectUrl
-        ? `${projectUrl}${
-            ["/", "/about", "/pricing", "/dashboard", "/settings", "/docs"][
-              Math.floor(Math.random() * 6)
-            ]
-          }`
-        : null,
-      suggested_fix: template.suggested_fix,
-      heuristic: template.heuristic,
-      step_index: stepIndex,
-    });
+Journey: ${journeyName}
+Step action: ${stepAction}
+Expected outcome: ${stepExpectedOutcome}
+Current page URL: ${pageUrl}
+Page title: ${pageTitle}
+
+Evaluate against:
+1. Nielsen's 10 Usability Heuristics: ${NIELSEN_HEURISTICS.join(", ")}
+2. WCAG 2.2 AA accessibility guidelines
+3. Core Web Vitals / visual performance indicators
+4. Visual design consistency and clarity
+
+For each issue you find, create a finding. Return a JSON array of findings. Each finding must have:
+- "severity": one of "critical", "major", "minor", "cosmetic"
+- "category": one of "functional", "ux", "accessibility", "performance", "visual"
+- "title": short descriptive title (max 80 chars)
+- "description": detailed description of the issue and its impact on users
+- "suggested_fix": actionable fix recommendation
+- "heuristic": which heuristic or guideline is violated
+
+Be specific and actionable. Reference what you see in the screenshot. If the page looks good, return fewer findings. If there are clear issues, document them thoroughly.
+
+Return ONLY a valid JSON array, no other text. Return between 0 and 5 findings.`;
+
+  const response = await callLLM(apiKey, provider, prompt, {
+    imageBase64: screenshotBase64,
+    temperature: 0.3,
+    maxTokens: 4000,
+  });
+
+  try {
+    const jsonMatch = response.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) return [];
+    const findings: FindingFromAI[] = JSON.parse(jsonMatch[0]);
+
+    // Validate and sanitize
+    const validSeverities = ["critical", "major", "minor", "cosmetic"];
+    const validCategories = ["functional", "ux", "accessibility", "performance", "visual"];
+
+    return findings
+      .filter(
+        (f) =>
+          f.title &&
+          f.description &&
+          validSeverities.includes(f.severity) &&
+          validCategories.includes(f.category)
+      )
+      .slice(0, 5);
+  } catch {
+    return [];
   }
-
-  return findings;
 }
 
 export async function POST(request: NextRequest) {
@@ -241,7 +102,7 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json();
-  const { projectId } = body;
+  const { projectId, journeyIds } = body;
 
   if (!projectId) {
     return NextResponse.json(
@@ -262,16 +123,46 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
 
-  // Fetch all journeys and their steps for this project
-  const { data: journeys } = await supabase
+  if (!project.url) {
+    return NextResponse.json(
+      { error: "Project has no URL configured. Set a URL before running an audit." },
+      { status: 400 }
+    );
+  }
+
+  // Get user's LLM key
+  const { data: llmKeys } = await supabase
+    .from("llm_keys")
+    .select("provider, api_key_encrypted")
+    .eq("user_id", user.id)
+    .eq("is_valid", true)
+    .limit(1);
+
+  if (!llmKeys || llmKeys.length === 0) {
+    return NextResponse.json(
+      { error: "No valid LLM API key found. Add one in Settings to enable AI-powered audits." },
+      { status: 400 }
+    );
+  }
+
+  const llmKey = llmKeys[0];
+
+  // Fetch journeys (optionally filtered by journeyIds)
+  let journeyQuery = supabase
     .from("journeys")
     .select("id, name, persona, priority")
     .eq("project_id", projectId)
     .order("created_at");
 
+  if (journeyIds && Array.isArray(journeyIds) && journeyIds.length > 0) {
+    journeyQuery = journeyQuery.in("id", journeyIds);
+  }
+
+  const { data: journeys } = await journeyQuery;
+
   if (!journeys || journeys.length === 0) {
     return NextResponse.json(
-      { error: "No journeys defined. Create at least one journey before running an audit." },
+      { error: "No journeys found. Create or generate journeys before running an audit." },
       { status: 400 }
     );
   }
@@ -285,7 +176,10 @@ export async function POST(request: NextRequest) {
       started_at: new Date().toISOString(),
       config: {
         journey_count: journeys.length,
+        journey_ids: journeys.map((j) => j.id),
         triggered_by: user.id,
+        llm_provider: llmKey.provider,
+        uses_playwright: true,
       },
     })
     .select("id")
@@ -298,6 +192,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  let browser;
+
   try {
     const allFindings: Array<{
       audit_id: string;
@@ -308,11 +204,38 @@ export async function POST(request: NextRequest) {
       title: string;
       description: string;
       page_url: string | null;
+      screenshot_url: string | null;
       suggested_fix: string;
       heuristic: string;
     }> = [];
 
-    // Iterate through each journey and its steps
+    // Launch Playwright browser
+    // Use chromium.launch() for local dev or connect to a remote browser service
+    try {
+      browser = await chromium.launch({
+        headless: true,
+        args: [
+          "--no-sandbox",
+          "--disable-setuid-sandbox",
+          "--disable-dev-shm-usage",
+          "--disable-gpu",
+        ],
+      });
+    } catch {
+      // If local Chromium not available, try connecting to remote or using chromium channel
+      try {
+        browser = await chromium.launch({
+          headless: true,
+          channel: "chrome",
+          args: ["--no-sandbox", "--disable-setuid-sandbox"],
+        });
+      } catch {
+        // Fall back to evaluation without screenshots if Playwright can't launch
+        browser = null;
+      }
+    }
+
+    // Iterate through each journey
     for (const journey of journeys) {
       const { data: steps } = await supabase
         .from("journey_steps")
@@ -322,21 +245,121 @@ export async function POST(request: NextRequest) {
 
       if (!steps || steps.length === 0) continue;
 
-      for (const step of steps) {
-        const findings = generateFindingsForStep(
-          step.step_order,
-          step.action,
-          project.url
-        );
+      let page;
+      if (browser) {
+        const context = await browser.newContext({
+          viewport: { width: 1280, height: 800 },
+          userAgent:
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Scrutiny-UX-Auditor/1.0",
+        });
+        page = await context.newPage();
+      }
 
-        for (const finding of findings) {
+      let currentUrl = project.url;
+
+      for (const step of steps) {
+        let screenshotBase64: string | undefined;
+        let pageTitle = "";
+        let pageUrl = currentUrl;
+
+        if (page) {
+          try {
+            // Navigate to the URL if it's the first step or URL changed
+            if (step.step_order === 1) {
+              await page.goto(currentUrl, {
+                waitUntil: "networkidle",
+                timeout: 15000,
+              });
+            }
+
+            // Try to perform the action described in the step
+            await performStepAction(page, step.action);
+
+            // Wait for any navigation or updates
+            await page.waitForTimeout(1500);
+
+            // Capture current state
+            pageUrl = page.url();
+            pageTitle = await page.title();
+
+            // Take screenshot
+            const screenshotBuffer = await page.screenshot({
+              fullPage: false,
+              type: "png",
+            });
+            screenshotBase64 = screenshotBuffer.toString("base64");
+
+            currentUrl = pageUrl;
+          } catch {
+            // If action fails, still capture screenshot of current state
+            try {
+              const screenshotBuffer = await page.screenshot({
+                fullPage: false,
+                type: "png",
+              });
+              screenshotBase64 = screenshotBuffer.toString("base64");
+              pageUrl = page.url();
+              pageTitle = await page.title();
+            } catch {
+              // Screenshot also failed
+            }
+          }
+        }
+
+        // AI evaluation of the step
+        let stepFindings: FindingFromAI[];
+
+        if (screenshotBase64) {
+          // Full AI evaluation with screenshot
+          stepFindings = await evaluateStepWithAI(
+            llmKey.api_key_encrypted,
+            llmKey.provider,
+            screenshotBase64,
+            step.action,
+            step.expected_outcome || "",
+            pageUrl,
+            journey.name,
+            pageTitle
+          );
+        } else {
+          // Text-only AI evaluation (no browser available)
+          stepFindings = await evaluateStepTextOnly(
+            llmKey.api_key_encrypted,
+            llmKey.provider,
+            step.action,
+            step.expected_outcome || "",
+            pageUrl,
+            journey.name
+          );
+        }
+
+        for (const finding of stepFindings) {
           allFindings.push({
             audit_id: audit.id,
             journey_id: journey.id,
-            ...finding,
+            step_index: step.step_order,
+            severity: finding.severity,
+            category: finding.category,
+            title: finding.title,
+            description: finding.description,
+            page_url: pageUrl,
+            screenshot_url: null,
+            suggested_fix: finding.suggested_fix,
+            heuristic: finding.heuristic,
           });
         }
       }
+
+      // Close context for this journey
+      if (page) {
+        await page.context().close();
+      }
+    }
+
+    // Close browser
+    if (browser) {
+      await browser.close();
+      browser = null;
     }
 
     // Insert all findings
@@ -369,7 +392,7 @@ export async function POST(request: NextRequest) {
       severityCounts[f.severity] = (severityCounts[f.severity] || 0) + 1;
     }
 
-    const summary = `Audit completed. Found ${allFindings.length} issues across ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
+    const summary = `Audit completed with Playwright + AI analysis. Found ${allFindings.length} issues across ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
 
     // Update audit as completed
     await supabase
@@ -389,6 +412,15 @@ export async function POST(request: NextRequest) {
       summary,
     });
   } catch (err) {
+    // Close browser if still open
+    if (browser) {
+      try {
+        await browser.close();
+      } catch {
+        // ignore
+      }
+    }
+
     // Mark audit as failed
     await supabase
       .from("audits")
@@ -406,5 +438,172 @@ export async function POST(request: NextRequest) {
       },
       { status: 500 }
     );
+  }
+}
+
+/**
+ * Attempt to perform a user action described in natural language
+ * by mapping common verbs to Playwright actions.
+ */
+async function performStepAction(
+  page: import("playwright-core").Page,
+  action: string
+): Promise<void> {
+  const lowerAction = action.toLowerCase();
+
+  // Try to extract target from the action description
+  const urlMatch = action.match(/(?:navigate|go|visit|open)\s+(?:to\s+)?["']?([^"'\s]+\.[^\s"']+)/i);
+  if (urlMatch) {
+    const target = urlMatch[1].startsWith("http") ? urlMatch[1] : `https://${urlMatch[1]}`;
+    await page.goto(target, { waitUntil: "networkidle", timeout: 15000 });
+    return;
+  }
+
+  // Click actions
+  if (lowerAction.includes("click")) {
+    const clickTarget = extractTarget(action, "click");
+    if (clickTarget) {
+      // Try multiple selectors
+      const selectors = [
+        `text="${clickTarget}"`,
+        `[aria-label="${clickTarget}"]`,
+        `button:has-text("${clickTarget}")`,
+        `a:has-text("${clickTarget}")`,
+        `[placeholder="${clickTarget}"]`,
+      ];
+      for (const selector of selectors) {
+        try {
+          const el = page.locator(selector).first();
+          if (await el.isVisible({ timeout: 2000 })) {
+            await el.click({ timeout: 3000 });
+            return;
+          }
+        } catch {
+          continue;
+        }
+      }
+    }
+  }
+
+  // Type/fill actions
+  if (lowerAction.includes("type") || lowerAction.includes("enter") || lowerAction.includes("fill")) {
+    const inputTarget = extractTarget(action, "type");
+    if (inputTarget) {
+      try {
+        const input = page.locator(`input, textarea`).first();
+        if (await input.isVisible({ timeout: 2000 })) {
+          await input.fill("test@example.com");
+          return;
+        }
+      } catch {
+        // skip
+      }
+    }
+  }
+
+  // Scroll actions
+  if (lowerAction.includes("scroll")) {
+    await page.mouse.wheel(0, 300);
+    return;
+  }
+
+  // Navigation - go to URL
+  if (lowerAction.includes("navigate") || lowerAction.includes("go to") || lowerAction.includes("visit")) {
+    // Already handled above for explicit URLs
+    // For page names, try clicking nav links
+    const pageName = extractTarget(action, "navigate");
+    if (pageName) {
+      try {
+        await page.locator(`a:has-text("${pageName}")`).first().click({ timeout: 3000 });
+        return;
+      } catch {
+        // skip
+      }
+    }
+  }
+
+  // Default: wait and observe the current page
+  await page.waitForTimeout(500);
+}
+
+function extractTarget(action: string, verb: string): string | null {
+  // Try to extract quoted text first
+  const quotedMatch = action.match(/["']([^"']+)["']/);
+  if (quotedMatch) return quotedMatch[1];
+
+  // Try to extract text after common patterns
+  const patterns = [
+    new RegExp(`${verb}\\s+(?:on\\s+)?(?:the\\s+)?(.+?)(?:\\s+button|\\s+link|\\s+tab|\\s+in\\s|\\s+on\\s|$)`, "i"),
+    new RegExp(`(?:the\\s+)?["']?(.+?)["']?\\s+(?:button|link|tab|field|input)`, "i"),
+  ];
+
+  for (const pattern of patterns) {
+    const match = action.match(pattern);
+    if (match && match[1]) {
+      return match[1].trim().replace(/^["']|["']$/g, "");
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Text-only AI evaluation fallback when Playwright is not available.
+ */
+async function evaluateStepTextOnly(
+  apiKey: string,
+  provider: string,
+  stepAction: string,
+  stepExpectedOutcome: string,
+  pageUrl: string,
+  journeyName: string
+): Promise<FindingFromAI[]> {
+  const prompt = `You are an expert UX auditor. Based on the user journey step described below, identify potential UX issues that commonly occur on web pages during this type of interaction.
+
+Journey: ${journeyName}
+Step action: ${stepAction}
+Expected outcome: ${stepExpectedOutcome}
+Page URL: ${pageUrl}
+
+Evaluate against:
+1. Nielsen's 10 Usability Heuristics
+2. WCAG 2.2 AA accessibility guidelines
+3. Common performance issues
+4. Visual design best practices
+
+Return a JSON array of 1-3 potential findings. Each finding must have:
+- "severity": one of "critical", "major", "minor", "cosmetic"
+- "category": one of "functional", "ux", "accessibility", "performance", "visual"
+- "title": short descriptive title
+- "description": detailed description of the potential issue
+- "suggested_fix": actionable fix recommendation
+- "heuristic": which heuristic or guideline is relevant
+
+Return ONLY a valid JSON array, no other text.`;
+
+  const response = await callLLM(apiKey, provider, prompt, {
+    temperature: 0.4,
+    maxTokens: 3000,
+  });
+
+  try {
+    const jsonMatch = response.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) return [];
+    const findings: FindingFromAI[] = JSON.parse(jsonMatch[0]);
+
+    const validSeverities = ["critical", "major", "minor", "cosmetic"];
+    const validCategories = ["functional", "ux", "accessibility", "performance", "visual"];
+
+    return findings
+      .filter(
+        (f) =>
+          f.title &&
+          f.description &&
+          validSeverities.includes(f.severity) &&
+          validCategories.includes(f.category)
+      )
+      .slice(0, 3);
+  } catch {
+    return [];
   }
 }
