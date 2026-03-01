@@ -190,9 +190,9 @@ export default function KnowledgeGraphPage() {
           <ArrowLeft size={14} />
           {projectName || "Back to project"}
         </Link>
-        <div className="flex items-start justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-2">
               <Brain size={24} />
               Knowledge Graph
             </h1>
@@ -200,7 +200,7 @@ export default function KnowledgeGraphPage() {
               Visual map of crawled pages, extracted features, and data sources
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={handleExtractFeatures}
               disabled={extracting || items.length === 0}
@@ -365,7 +365,7 @@ export default function KnowledgeGraphPage() {
 
       {/* Selected Node Detail */}
       {selectedNode && (
-        <div className="fixed inset-y-0 right-0 w-96 bg-card border-l border-border shadow-xl z-50 overflow-y-auto">
+        <div className="fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 w-full sm:w-96 bg-card border-l border-border shadow-xl z-50 overflow-y-auto">
           <div className="p-5">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-semibold">Item Details</h3>

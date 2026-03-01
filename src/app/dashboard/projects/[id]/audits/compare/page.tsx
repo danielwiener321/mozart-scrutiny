@@ -377,25 +377,27 @@ function FindingRow({
 
   return (
     <div
-      className={`flex items-center gap-3 rounded-lg border ${borderColor} bg-card px-4 py-3`}
+      className={`flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 rounded-lg border ${borderColor} bg-card px-4 py-3`}
     >
-      <span
-        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${sev.bg} ${sev.color}`}
-      >
-        {finding.severity}
-      </span>
-      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-        {finding.category}
-      </span>
+      <div className="flex items-center gap-2 shrink-0">
+        <span
+          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${sev.bg} ${sev.color}`}
+        >
+          {finding.severity}
+        </span>
+        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+          {finding.category}
+        </span>
+      </div>
       <span className="text-sm flex-1 truncate">{finding.title}</span>
       {variant === "fixed" && (
-        <CheckCircle2 size={14} className="text-green-500 shrink-0" />
+        <CheckCircle2 size={14} className="text-green-500 shrink-0 hidden sm:block" />
       )}
       {variant === "new" && (
-        <AlertTriangle size={14} className="text-red-500 shrink-0" />
+        <AlertTriangle size={14} className="text-red-500 shrink-0 hidden sm:block" />
       )}
       {variant === "recurring" && (
-        <RotateCcw size={14} className="text-yellow-500 shrink-0" />
+        <RotateCcw size={14} className="text-yellow-500 shrink-0 hidden sm:block" />
       )}
     </div>
   );

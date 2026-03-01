@@ -235,12 +235,12 @@ function IntegrationsContent() {
           key={provider.key}
           className="rounded-xl border border-border bg-card"
         >
-          <div className="flex items-center justify-between px-5 py-4">
-            <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-muted p-2 text-muted-foreground">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-5 py-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="rounded-lg bg-muted p-2 text-muted-foreground shrink-0">
                 {provider.icon}
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-sm font-semibold">{provider.name}</h3>
                 <p className="text-xs text-muted-foreground">
                   {provider.description}
@@ -248,7 +248,7 @@ function IntegrationsContent() {
               </div>
             </div>
             {provider.integration ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
                 <span className="flex items-center gap-1.5 text-xs text-green-500">
                   <CheckCircle2 size={12} />
                   Connected
@@ -272,7 +272,7 @@ function IntegrationsContent() {
                     window.location.href = `/api/integrations/${provider.key}/connect?projectId=${selectedProject}`;
                   }
                 }}
-                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 self-start sm:self-auto"
               >
                 <Plug size={14} />
                 Connect
@@ -281,7 +281,7 @@ function IntegrationsContent() {
           </div>
 
           {provider.integration && provider.connectedInfo && (
-            <div className="border-t border-border px-5 py-3 flex items-center justify-between">
+            <div className="border-t border-border px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
               <p className="text-sm text-muted-foreground">
                 {provider.connectedInfo}
               </p>

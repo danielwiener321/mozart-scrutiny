@@ -293,24 +293,24 @@ export default function ProjectDetailPage() {
           <ArrowLeft size={14} />
           Back to projects
         </Link>
-        <div className="flex items-start justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">{project.name}</h1>
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold truncate">{project.name}</h1>
             {project.url && (
-              <div className="flex items-center gap-1.5 text-sm text-muted-foreground mt-1">
-                <Globe size={14} />
+              <div className="flex items-center gap-1.5 text-sm text-muted-foreground mt-1 min-w-0">
+                <Globe size={14} className="shrink-0" />
                 <a
                   href={project.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hover:text-foreground"
+                  className="hover:text-foreground truncate"
                 >
                   {project.url}
                 </a>
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Link
               href={`/dashboard/projects/${projectId}/settings`}
               className="rounded-lg border border-border p-2 text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"
@@ -333,7 +333,7 @@ export default function ProjectDetailPage() {
       </div>
 
       <Tabs.Root defaultValue="overview">
-        <Tabs.List className="flex gap-1 border-b border-border overflow-x-auto">
+        <Tabs.List className="flex gap-1 border-b border-border overflow-x-auto scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
           {[
             { value: "overview", label: "Overview" },
             { value: "knowledge", label: `Knowledge (${knowledgeCount})` },
@@ -389,8 +389,8 @@ export default function ProjectDetailPage() {
           </div>
 
           {/* Crawl Progress */}
-          <div className="mt-6 rounded-xl border border-border bg-card p-5">
-            <div className="flex items-center justify-between mb-2">
+          <div className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
               <h3 className="text-sm font-semibold flex items-center gap-2">
                 <Globe size={16} />
                 Crawl Status
@@ -449,8 +449,8 @@ export default function ProjectDetailPage() {
           </div>
 
           {/* Product Summary */}
-          <div className="mt-6 rounded-xl border border-border bg-card p-5">
-            <div className="flex items-center justify-between mb-2">
+          <div className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
               <h3 className="text-sm font-semibold flex items-center gap-2">
                 <BookOpen size={16} />
                 Product Summary
@@ -458,7 +458,7 @@ export default function ProjectDetailPage() {
               <button
                 onClick={handleGenerateSummary}
                 disabled={generatingSummary || knowledgeCount === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 self-start sm:self-auto"
               >
                 {generatingSummary ? (
                   <Loader2 size={12} className="animate-spin" />
@@ -491,8 +491,8 @@ export default function ProjectDetailPage() {
           </div>
 
           {/* Auto-Generate Journeys */}
-          <div className="mt-6 rounded-xl border border-border bg-card p-5">
-            <div className="flex items-center justify-between mb-2">
+          <div className="mt-6 rounded-xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
               <h3 className="text-sm font-semibold flex items-center gap-2">
                 <Zap size={16} />
                 Auto-Generate Journeys
@@ -500,7 +500,7 @@ export default function ProjectDetailPage() {
               <button
                 onClick={handleGenerateJourneys}
                 disabled={generatingJourneys || knowledgeCount === 0}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 self-start sm:self-auto"
               >
                 {generatingJourneys ? (
                   <Loader2 size={12} className="animate-spin" />

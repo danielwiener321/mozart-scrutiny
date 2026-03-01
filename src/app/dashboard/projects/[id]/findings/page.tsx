@@ -192,8 +192,8 @@ export default function FindingsPage() {
       </div>
 
       {/* Filters */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
           <Filter size={14} className="text-muted-foreground" />
           <select
             value={filterSeverity}
@@ -206,33 +206,33 @@ export default function FindingsPage() {
             <option value="minor">Minor</option>
             <option value="cosmetic">Cosmetic</option>
           </select>
-        </div>
-        <select
-          value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}
-          className="rounded-lg border border-border bg-input px-3 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-        >
-          <option value="all">All Categories</option>
-          <option value="functional">Functional</option>
-          <option value="ux">UX</option>
-          <option value="accessibility">Accessibility</option>
-          <option value="performance">Performance</option>
-          <option value="visual">Visual</option>
-        </select>
-        {(filterSeverity !== "all" || filterCategory !== "all") && (
-          <button
-            onClick={() => {
-              setFilterSeverity("all");
-              setFilterCategory("all");
-            }}
-            className="text-xs text-primary hover:underline"
+          <select
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+            className="rounded-lg border border-border bg-input px-3 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            Clear filters
-          </button>
-        )}
+            <option value="all">All Categories</option>
+            <option value="functional">Functional</option>
+            <option value="ux">UX</option>
+            <option value="accessibility">Accessibility</option>
+            <option value="performance">Performance</option>
+            <option value="visual">Visual</option>
+          </select>
+          {(filterSeverity !== "all" || filterCategory !== "all") && (
+            <button
+              onClick={() => {
+                setFilterSeverity("all");
+                setFilterCategory("all");
+              }}
+              className="text-xs text-primary hover:underline"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
 
         {/* Integration export buttons */}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="sm:ml-auto flex items-center gap-2 flex-wrap">
           {hasLinear && (
             <button
               onClick={() => exportToIntegration("linear")}
@@ -244,7 +244,7 @@ export default function FindingsPage() {
               ) : (
                 <BarChart3 size={14} />
               )}
-              Export to Linear
+              <span className="hidden sm:inline">Export to</span> Linear
               {selectedFindings.size > 0 && ` (${selectedFindings.size})`}
             </button>
           )}
@@ -259,7 +259,7 @@ export default function FindingsPage() {
               ) : (
                 <Ticket size={14} />
               )}
-              Export to Jira
+              <span className="hidden sm:inline">Export to</span> Jira
               {selectedFindings.size > 0 && ` (${selectedFindings.size})`}
             </button>
           )}
@@ -329,11 +329,11 @@ export default function FindingsPage() {
               return (
                 <div key={finding.id}>
                   <div
-                    className="flex sm:grid w-full sm:grid-cols-[auto_auto_100px_100px_1fr] gap-2 sm:gap-4 px-4 py-3 text-left hover:bg-accent/50 transition-colors items-center flex-wrap min-w-0 cursor-pointer"
+                    className="flex items-start sm:items-center gap-2 sm:gap-4 px-4 py-3 text-left hover:bg-accent/50 transition-colors cursor-pointer sm:grid sm:grid-cols-[auto_auto_100px_100px_1fr] min-w-0"
                     onClick={() => toggleExpanded(finding.id)}
                   >
                     {(hasLinear || hasJira) && (
-                      <div className="w-5 flex items-center" onClick={(e) => e.stopPropagation()}>
+                      <div className="w-5 flex items-center pt-0.5 sm:pt-0" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={selectedFindings.has(finding.id)}
@@ -342,27 +342,28 @@ export default function FindingsPage() {
                         />
                       </div>
                     )}
-                    <div className="w-6 flex items-center justify-center">
+                    <div className="w-6 flex items-center justify-center pt-0.5 sm:pt-0 shrink-0">
                       {isExpanded ? (
                         <ChevronDown size={14} className="text-muted-foreground" />
                       ) : (
                         <ChevronRight size={14} className="text-muted-foreground" />
                       )}
                     </div>
-                    <div>
-                      <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${sev.bg} ${sev.color}`}
-                      >
-                        {finding.severity}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                        {categoryLabels[finding.category] || finding.category}
-                      </span>
-                    </div>
-                    <div className="text-sm font-medium truncate">
-                      {finding.title}
+                    {/* Mobile: stacked layout, Desktop: grid columns */}
+                    <div className="flex flex-col gap-1.5 sm:contents min-w-0 flex-1">
+                      <div className="text-sm font-medium truncate sm:order-last">
+                        {finding.title}
+                      </div>
+                      <div className="flex items-center gap-2 sm:contents">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${sev.bg} ${sev.color}`}
+                        >
+                          {finding.severity}
+                        </span>
+                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                          {categoryLabels[finding.category] || finding.category}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -420,7 +421,7 @@ export default function FindingsPage() {
                           <img
                             src={finding.screenshot_url}
                             alt="Finding screenshot"
-                            className="rounded-lg border border-border max-w-md"
+                            className="rounded-lg border border-border w-full sm:max-w-md"
                           />
                         </div>
                       )}

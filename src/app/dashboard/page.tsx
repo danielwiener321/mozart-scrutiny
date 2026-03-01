@@ -201,7 +201,7 @@ export default function DashboardHome() {
       </div>
 
       {/* Health Score + Stats */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
         {/* UX Health Score */}
         <div className="col-span-2 sm:col-span-1 flex flex-col items-center justify-center rounded-xl border border-border bg-card p-6">
           <div className="relative h-28 w-28 sm:h-32 sm:w-32">
@@ -280,7 +280,7 @@ export default function DashboardHome() {
       </div>
 
       {/* Charts Row 1 */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-4 sm:gap-6 grid-cols-1 lg:grid-cols-2">
         {/* Severity Distribution Pie Chart */}
         <div className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-sm font-semibold mb-4">Severity Distribution</h2>
@@ -371,7 +371,7 @@ export default function DashboardHome() {
       </div>
 
       {/* Charts Row 2 */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-4 sm:gap-6 grid-cols-1 lg:grid-cols-2">
         {/* Audits Over Time Bar Chart */}
         <div className="rounded-xl border border-border bg-card p-6">
           <h2 className="text-sm font-semibold mb-4">Audits Over Time</h2>

@@ -296,7 +296,7 @@ function IntegrationsContent() {
       >
         {github && ghConfig && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
               <p className="text-sm">
                 Connected as{" "}
                 <span className="font-mono font-medium">
@@ -312,7 +312,7 @@ function IntegrationsContent() {
             </div>
 
             {ghConfig.repos && ghConfig.repos.length > 0 && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                 <select
                   value={selectedRepo}
                   onChange={(e) => setSelectedRepo(e.target.value)}
@@ -357,7 +357,7 @@ function IntegrationsContent() {
       >
         {linear && linearConfig && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
               <p className="text-sm">
                 Connected as{" "}
                 <span className="font-medium">
@@ -373,7 +373,7 @@ function IntegrationsContent() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <select
                 value={selectedTeam}
                 onChange={(e) => setSelectedTeam(e.target.value)}
@@ -417,7 +417,7 @@ function IntegrationsContent() {
       >
         {jira && jiraConfig && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
               <p className="text-sm">
                 Connected to{" "}
                 <span className="font-medium">
@@ -443,7 +443,7 @@ function IntegrationsContent() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <select
                 value={selectedJiraProject}
                 onChange={(e) => setSelectedJiraProject(e.target.value)}
@@ -514,18 +514,18 @@ function IntegrationCard({
 }) {
   return (
     <div className="rounded-xl border border-border bg-card">
-      <div className="flex items-center justify-between border-b border-border px-5 py-4">
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2 text-muted-foreground">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border px-4 sm:px-5 py-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="rounded-lg bg-muted p-2 text-muted-foreground shrink-0">
             {icon}
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-semibold">{name}</h3>
             <p className="text-xs text-muted-foreground">{description}</p>
           </div>
         </div>
         {connected ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
             <span className="flex items-center gap-1.5 text-xs text-green-500">
               <CheckCircle2 size={12} />
               Connected
@@ -545,14 +545,14 @@ function IntegrationCard({
         ) : (
           <button
             onClick={onConnect}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 self-start sm:self-auto"
           >
             <Plug size={14} />
             Connect
           </button>
         )}
       </div>
-      {children && <div className="px-5 py-4">{children}</div>}
+      {children && <div className="px-4 sm:px-5 py-4">{children}</div>}
     </div>
   );
 }

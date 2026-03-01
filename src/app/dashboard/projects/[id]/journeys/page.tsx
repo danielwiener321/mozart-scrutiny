@@ -90,16 +90,16 @@ export default function JourneysPage() {
           <ArrowLeft size={14} />
           {projectName || "Back to project"}
         </Link>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold">User Journeys</h1>
+            <h1 className="text-xl sm:text-2xl font-bold">User Journeys</h1>
             <p className="text-sm text-muted-foreground mt-1">
               Define user flows to audit
             </p>
           </div>
           <Link
             href={`/dashboard/projects/${projectId}/journeys/new`}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 self-start sm:self-auto"
           >
             <Plus size={16} />
             New Journey

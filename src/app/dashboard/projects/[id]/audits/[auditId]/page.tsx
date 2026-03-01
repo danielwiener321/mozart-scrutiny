@@ -374,10 +374,10 @@ export default function AuditDetailPage() {
           <ArrowLeft size={14} />
           {projectName || "Back to project"}
         </Link>
-        <div className="flex items-start justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold">Audit Results</h1>
-            <div className="flex items-center gap-3 mt-2">
+            <h1 className="text-xl sm:text-2xl font-bold">Audit Results</h1>
+            <div className="flex items-center gap-3 mt-2 flex-wrap">
               <span className={`flex items-center gap-1.5 text-sm ${status.color}`}>
                 {status.icon}
                 {status.label}
@@ -402,14 +402,16 @@ export default function AuditDetailPage() {
               className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
             >
               <Download size={14} />
-              PDF Report
+              <span className="hidden sm:inline">PDF Report</span>
+              <span className="sm:hidden">PDF</span>
             </a>
             <a
               href={`/api/findings/export?auditId=${auditId}`}
               className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-accent transition-colors"
             >
               <Download size={14} />
-              Export CSV
+              <span className="hidden sm:inline">Export CSV</span>
+              <span className="sm:hidden">CSV</span>
             </a>
             {hasLinear && (
               <button
@@ -422,7 +424,8 @@ export default function AuditDetailPage() {
                 ) : (
                   <BarChart3 size={14} />
                 )}
-                Export to Linear
+                <span className="hidden sm:inline">Export to Linear</span>
+                <span className="sm:hidden">Linear</span>
               </button>
             )}
             {hasJira && (
@@ -436,7 +439,8 @@ export default function AuditDetailPage() {
                 ) : (
                   <Ticket size={14} />
                 )}
-                Export to Jira
+                <span className="hidden sm:inline">Export to Jira</span>
+                <span className="sm:hidden">Jira</span>
               </button>
             )}
           </div>
@@ -444,7 +448,7 @@ export default function AuditDetailPage() {
       </div>
 
       {/* Score + summary */}
-      <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid gap-3 sm:gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
             UX Score
@@ -699,7 +703,7 @@ export default function AuditDetailPage() {
                                                       <img
                                                         src={finding.screenshot_url}
                                                         alt={`Screenshot for: ${finding.title}`}
-                                                        className="rounded-lg border border-border max-w-md mt-1"
+                                                        className="rounded-lg border border-border w-full sm:max-w-md mt-1"
                                                       />
                                                     </div>
                                                   )}
