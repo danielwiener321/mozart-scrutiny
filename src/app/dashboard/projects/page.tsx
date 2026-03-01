@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { Plus, Globe, Calendar, ArrowRight, FolderKanban } from "lucide-react";
+import { Plus, Globe, Calendar, ArrowRight, FolderKanban, Search, AlertTriangle } from "lucide-react";
 
 interface Project {
   id: string;
@@ -11,6 +11,8 @@ interface Project {
   url: string | null;
   description: string | null;
   created_at: string;
+  lastAuditScore?: number | null;
+  findingCount?: number;
 }
 
 export default function ProjectsPage() {
@@ -24,7 +26,45 @@ export default function ProjectsPage() {
         .from("projects")
         .select("*")
         .order("created_at", { ascending: false });
-      setProjects(data || []);
+
+      if (data) {
+        // Enrich with latest audit score and finding count
+        const enriched = await Promise.all(
+          data.map(async (p) => {
+            const { data: latestAudit } = await supabase
+              .from("audits")
+              .select("score")
+              .eq("project_id", p.id)
+              .eq("status", "completed")
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+            const { data: audits } = await supabase
+              .from("audits")
+              .select("id")
+              .eq("project_id", p.id);
+
+            let findingCount = 0;
+            if (audits && audits.length > 0) {
+              const { count } = await supabase
+                .from("findings")
+                .select("id", { count: "exact", head: true })
+                .in("audit_id", audits.map((a) => a.id));
+              findingCount = count || 0;
+            }
+
+            return {
+              ...p,
+              lastAuditScore: latestAudit?.score ?? null,
+              findingCount,
+            };
+          })
+        );
+        setProjects(enriched);
+      } else {
+        setProjects([]);
+      }
       setLoading(false);
     }
     load();
@@ -101,9 +141,29 @@ export default function ProjectsPage() {
                   {project.description}
                 </p>
               )}
-              <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Calendar size={12} />
-                {new Date(project.created_at).toLocaleDateString()}
+              <div className="mt-3 flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Calendar size={12} />
+                  {new Date(project.created_at).toLocaleDateString()}
+                </div>
+                {project.lastAuditScore !== null && project.lastAuditScore !== undefined && (
+                  <div className={`flex items-center gap-1 text-xs font-semibold ${
+                    project.lastAuditScore >= 80
+                      ? "text-green-500"
+                      : project.lastAuditScore >= 60
+                        ? "text-yellow-500"
+                        : "text-red-500"
+                  }`}>
+                    <Search size={12} />
+                    {project.lastAuditScore}/100
+                  </div>
+                )}
+                {(project.findingCount ?? 0) > 0 && (
+                  <div className="flex items-center gap-1 text-xs text-orange-500">
+                    <AlertTriangle size={12} />
+                    {project.findingCount} findings
+                  </div>
+                )}
               </div>
             </Link>
           ))}
