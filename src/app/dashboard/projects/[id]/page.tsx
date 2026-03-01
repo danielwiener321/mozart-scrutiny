@@ -176,9 +176,10 @@ export default function ProjectDetailPage() {
         toast.error(data.error || "Crawl failed");
         setCrawlResult(`Error: ${data.error}`);
       }
-    } catch {
-      toast.error("Crawl failed. Please try again.");
-      setCrawlResult("Crawl failed. Please try again.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Crawl failed. Please try again.";
+      toast.error(msg);
+      setCrawlResult(msg);
     }
     setCrawling(false);
   }
@@ -201,9 +202,10 @@ export default function ProjectDetailPage() {
         toast.error(data.error || "Summary generation failed");
         setSummaryResult(`Error: ${data.error}`);
       }
-    } catch {
-      toast.error("Summary generation failed");
-      setSummaryResult("Summary generation failed.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Summary generation failed";
+      toast.error(msg);
+      setSummaryResult(msg);
     }
     setGeneratingSummary(false);
   }
@@ -231,9 +233,10 @@ export default function ProjectDetailPage() {
         toast.error(data.error || "Journey generation failed");
         setJourneyGenResult(`Error: ${data.error}`);
       }
-    } catch {
-      toast.error("Journey generation failed");
-      setJourneyGenResult("Journey generation failed.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Journey generation failed";
+      toast.error(msg);
+      setJourneyGenResult(msg);
     }
     setGeneratingJourneys(false);
   }
@@ -632,9 +635,10 @@ function AuditsTab({ projectId }: { projectId: string }) {
         setRunError(data.error || "Failed to run audit");
         setRunning(false);
       }
-    } catch {
-      toast.error("Failed to run audit. Please try again.");
-      setRunError("Failed to run audit. Please try again.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to run audit. Please try again.";
+      toast.error(msg);
+      setRunError(msg);
       setRunning(false);
     }
   }
@@ -700,7 +704,18 @@ function AuditsTab({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      {runError && <p className="text-sm text-destructive">{runError}</p>}
+      {runError && (
+        <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3">
+          <XCircle size={16} className="text-destructive shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium text-destructive">Audit failed</p>
+            <p className="text-sm text-destructive/80 mt-0.5">{runError}</p>
+          </div>
+          <button onClick={() => setRunError("")} className="text-destructive/60 hover:text-destructive shrink-0">
+            <XCircle size={14} />
+          </button>
+        </div>
+      )}
 
       {audits.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-12 text-center">

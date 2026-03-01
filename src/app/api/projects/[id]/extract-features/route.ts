@@ -24,6 +24,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: projectId } = await params;
+  console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — request received`);
   const supabase = await createClient();
 
   const {
@@ -31,8 +32,10 @@ export async function POST(
   } = await supabase.auth.getUser();
 
   if (!user) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — user=${user.id}`);
 
   // Verify project ownership
   const { data: project } = await supabase
@@ -46,15 +49,16 @@ export async function POST(
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
 
-  // Get user's LLM key
+  // Get user's LLM key (prefer validated keys, fall back to unvalidated)
   const { data: llmKeys } = await supabase
     .from("llm_keys")
-    .select("provider, api_key_encrypted")
+    .select("provider, api_key_encrypted, is_valid")
     .eq("user_id", user.id)
-    .eq("is_valid", true)
+    .or("is_valid.eq.true,is_valid.is.null")
     .limit(1);
 
   if (!llmKeys || llmKeys.length === 0) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — no LLM key found`);
     return NextResponse.json(
       { error: "No valid LLM API key found. Add one in Settings." },
       { status: 400 }
@@ -62,6 +66,10 @@ export async function POST(
   }
 
   const llmKey = llmKeys[0];
+  if (llmKey.is_valid === null) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — falling back to unvalidated key provider=${llmKey.provider}`);
+  }
+  console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — using LLM provider=${llmKey.provider}`);
 
   // Fetch knowledge items for this project
   const { data: items } = await supabase
@@ -174,11 +182,13 @@ Return ONLY valid JSON array, no other text.`;
       }
     }
 
+    console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — success, features=${featureItems.length}`);
     return NextResponse.json({
       featuresExtracted: featureItems.length,
       features: features.map((f) => ({ name: f.name, type: f.type })),
     });
   } catch (err) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/extract-features — error: ${err instanceof Error ? err.message : err}`);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Feature extraction failed" },
       { status: 500 }

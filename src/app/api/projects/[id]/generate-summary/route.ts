@@ -16,6 +16,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: projectId } = await params;
+  console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — request received`);
   const supabase = await createClient();
 
   const {
@@ -23,8 +24,10 @@ export async function POST(
   } = await supabase.auth.getUser();
 
   if (!user) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — user=${user.id}`);
 
   // Verify project ownership
   const { data: project } = await supabase
@@ -38,15 +41,16 @@ export async function POST(
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
 
-  // Get user's LLM key
+  // Get user's LLM key (prefer validated keys, fall back to unvalidated)
   const { data: llmKeys } = await supabase
     .from("llm_keys")
-    .select("provider, api_key_encrypted")
+    .select("provider, api_key_encrypted, is_valid")
     .eq("user_id", user.id)
-    .eq("is_valid", true)
+    .or("is_valid.eq.true,is_valid.is.null")
     .limit(1);
 
   if (!llmKeys || llmKeys.length === 0) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — no LLM key found`);
     return NextResponse.json(
       { error: "No valid LLM API key found. Add one in Settings." },
       { status: 400 }
@@ -54,6 +58,10 @@ export async function POST(
   }
 
   const llmKey = llmKeys[0];
+  if (llmKey.is_valid === null) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — falling back to unvalidated key provider=${llmKey.provider}`);
+  }
+  console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — using LLM provider=${llmKey.provider}`);
 
   // Fetch all knowledge sources
   const { data: items } = await supabase
@@ -159,14 +167,17 @@ Keep it concise (3-5 paragraphs). Write in third person. Do not use markdown hea
       .eq("id", projectId);
 
     if (updateError) {
+      console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — Supabase error: ${updateError.message}`);
       return NextResponse.json(
         { error: `Failed to save summary: ${updateError.message}` },
         { status: 500 }
       );
     }
 
+    console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — success`);
     return NextResponse.json({ summary });
   } catch (err) {
+    console.log(`[scrutiny] POST /api/projects/${projectId}/generate-summary — error: ${err instanceof Error ? err.message : err}`);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Summary generation failed" },
       { status: 500 }

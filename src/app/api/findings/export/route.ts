@@ -80,6 +80,7 @@ async function fetchFindings(
 }
 
 export async function GET(request: NextRequest) {
+  console.log(`[scrutiny] GET /api/findings/export — request received`);
   const supabase = await createClient();
 
   const {
@@ -87,8 +88,10 @@ export async function GET(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
+    console.log(`[scrutiny] GET /api/findings/export — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  console.log(`[scrutiny] GET /api/findings/export — user=${user.id}`);
 
   const auditId = request.nextUrl.searchParams.get("auditId");
   const projectId = request.nextUrl.searchParams.get("projectId");
@@ -172,6 +175,7 @@ export async function GET(request: NextRequest) {
  * POST - Export findings to Linear or Jira
  */
 export async function POST(request: NextRequest) {
+  console.log(`[scrutiny] POST /api/findings/export — request received`);
   const supabase = await createClient();
 
   const {
@@ -179,11 +183,14 @@ export async function POST(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
+    console.log(`[scrutiny] POST /api/findings/export — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  console.log(`[scrutiny] POST /api/findings/export — user=${user.id}`);
 
   const body = await request.json();
   const { auditId, projectId, target, findingIds } = body;
+  console.log(`[scrutiny] POST /api/findings/export — target=${target} findings=${findingIds?.length || 'all'}`);
 
   if (!target || !["linear", "jira"].includes(target)) {
     return NextResponse.json(
@@ -459,6 +466,7 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  console.log(`[scrutiny] POST /api/findings/export — done exported=${results.length} failed=${errors.length}`);
   return NextResponse.json({
     exported: results.length,
     failed: errors.length,

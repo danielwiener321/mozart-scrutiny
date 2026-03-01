@@ -136,7 +136,8 @@ export default function KnowledgeGraphPage() {
       if (res.ok) {
         setItems(data.results);
       }
-    } catch {
+    } catch (err) {
+      console.error("Knowledge search failed:", err);
       // Fallback to full list
     }
     setSearching(false);
@@ -156,8 +157,9 @@ export default function KnowledgeGraphPage() {
       } else {
         setExtractResult(`Error: ${data.error}`);
       }
-    } catch {
-      setExtractResult("Feature extraction failed.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Feature extraction failed";
+      setExtractResult(msg);
     }
     setExtracting(false);
   }

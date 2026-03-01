@@ -110,8 +110,9 @@ export default function SettingsPage() {
       } else {
         toast.error("Key saved but validation failed — check the key is correct.");
       }
-    } catch {
-      toast.success("API key saved! Click Test to verify.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Validation request failed";
+      toast.error(`Key saved but validation failed: ${msg}`);
     }
 
     setApiKeyInput("");
@@ -150,12 +151,13 @@ export default function SettingsPage() {
         toast.error("Key validation failed.");
       }
       loadKeys();
-    } catch {
+    } catch (err) {
       await supabase
         .from("llm_keys")
         .update({ is_valid: false, last_tested_at: new Date().toISOString() })
         .eq("id", key.id);
-      toast.error("Validation request failed.");
+      const msg = err instanceof Error ? err.message : "Validation request failed";
+      toast.error(`Validation failed: ${msg}`);
       loadKeys();
     }
 

@@ -16,6 +16,7 @@ interface CrawlResult {
 }
 
 export async function POST(request: NextRequest) {
+  console.log(`[scrutiny] POST /api/crawl — request received`);
   const supabase = await createClient();
 
   const {
@@ -23,8 +24,10 @@ export async function POST(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
+    console.log(`[scrutiny] POST /api/crawl — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  console.log(`[scrutiny] POST /api/crawl — user=${user.id}`);
 
   const body = await request.json();
   const { url, projectId } = body;
@@ -258,12 +261,14 @@ export async function POST(request: NextRequest) {
       })
       .eq("id", crawlJob.id);
 
+    console.log(`[scrutiny] POST /api/crawl — success, pages=${results.length}`);
     return NextResponse.json({
       crawlJobId: crawlJob.id,
       pagesProcessed: results.length,
       totalPagesFound: visited.size,
     });
   } catch (err) {
+    console.log(`[scrutiny] POST /api/crawl — error: ${err instanceof Error ? err.message : err}`);
     // Mark crawl job failed
     await supabase
       .from("crawl_jobs")

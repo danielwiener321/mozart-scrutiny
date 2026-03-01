@@ -8,6 +8,8 @@ export async function callLLM(
   const maxTokens = options?.maxTokens ?? 4000;
 
   if (provider === "openai") {
+    const model = options?.imageBase64 ? "gpt-4o" : "gpt-4o-mini";
+    console.log(`[scrutiny] LLM call starting: provider=openai model=${model}`);
     const messages: Array<{ role: string; content: unknown }> = [];
 
     if (options?.imageBase64) {
@@ -43,8 +45,10 @@ export async function callLLM(
     });
     if (!res.ok) {
       const errBody = await res.text();
+      console.log(`[scrutiny] LLM call failed: provider=openai status=${res.status} error=${errBody}`);
       throw new Error(`OpenAI API error ${res.status}: ${errBody}`);
     }
+    console.log(`[scrutiny] LLM call success: provider=openai status=${res.status}`);
     const data = await res.json();
     return data.choices[0].message.content;
   } else if (provider === "anthropic") {
@@ -62,6 +66,10 @@ export async function callLLM(
     }
     content.push({ type: "text", text: prompt });
 
+    const anthropicModel = options?.imageBase64
+      ? "claude-sonnet-4-6-20250514"
+      : "claude-haiku-4-5-20251001";
+    console.log(`[scrutiny] LLM call starting: provider=anthropic model=${anthropicModel}`);
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
@@ -79,8 +87,10 @@ export async function callLLM(
     });
     if (!res.ok) {
       const errBody = await res.text();
+      console.log(`[scrutiny] LLM call failed: provider=anthropic status=${res.status} error=${errBody}`);
       throw new Error(`Anthropic API error ${res.status}: ${errBody}`);
     }
+    console.log(`[scrutiny] LLM call success: provider=anthropic status=${res.status}`);
     const data = await res.json();
     return data.content[0].text;
   } else if (provider === "google") {
@@ -99,6 +109,7 @@ export async function callLLM(
     const model = options?.imageBase64
       ? "gemini-2.0-flash"
       : "gemini-2.0-flash";
+    console.log(`[scrutiny] LLM call starting: provider=google model=${model}`);
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
       {
@@ -112,8 +123,10 @@ export async function callLLM(
     );
     if (!res.ok) {
       const errBody = await res.text();
+      console.log(`[scrutiny] LLM call failed: provider=google status=${res.status} error=${errBody}`);
       throw new Error(`Google API error ${res.status}: ${errBody}`);
     }
+    console.log(`[scrutiny] LLM call success: provider=google status=${res.status}`);
     const data = await res.json();
     return data.candidates[0].content.parts[0].text;
   }

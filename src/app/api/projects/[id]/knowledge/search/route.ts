@@ -6,6 +6,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: projectId } = await params;
+  console.log(`[scrutiny] GET /api/projects/${projectId}/knowledge/search — request received`);
   const supabase = await createClient();
 
   const {
@@ -13,8 +14,10 @@ export async function GET(
   } = await supabase.auth.getUser();
 
   if (!user) {
+    console.log(`[scrutiny] GET /api/projects/${projectId}/knowledge/search — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  console.log(`[scrutiny] GET /api/projects/${projectId}/knowledge/search — user=${user.id}`);
 
   // Verify project ownership
   const { data: project } = await supabase
@@ -54,12 +57,14 @@ export async function GET(
   const { data: items, error } = await dbQuery;
 
   if (error) {
+    console.log(`[scrutiny] GET /api/projects/${projectId}/knowledge/search — Supabase error: ${error.message}`);
     return NextResponse.json(
       { error: `Search failed: ${error.message}` },
       { status: 500 }
     );
   }
 
+  console.log(`[scrutiny] GET /api/projects/${projectId}/knowledge/search — success, results=${items?.length || 0}`);
   return NextResponse.json({
     results: items || [],
     total: items?.length || 0,

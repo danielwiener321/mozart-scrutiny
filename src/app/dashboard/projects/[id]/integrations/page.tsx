@@ -151,8 +151,9 @@ function IntegrationsContent() {
       } else {
         toast.error(data.error || "Sync failed");
       }
-    } catch {
-      toast.error("Sync failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "GitHub sync failed";
+      toast.error(msg);
     }
     setSyncing(null);
   }
@@ -174,8 +175,9 @@ function IntegrationsContent() {
       } else {
         toast.error(data.error || "Sync failed");
       }
-    } catch {
-      toast.error("Sync failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Linear sync failed";
+      toast.error(msg);
     }
     setSyncing(null);
   }
@@ -198,8 +200,9 @@ function IntegrationsContent() {
       } else {
         toast.error(data.error || "Sync failed");
       }
-    } catch {
-      toast.error("Sync failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Jira sync failed";
+      toast.error(msg);
     }
     setSyncing(null);
   }

@@ -325,8 +325,9 @@ export default function AuditDetailPage() {
       } else {
         toast.error(data.error || "Export failed");
       }
-    } catch {
-      toast.error("Export request failed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Export request failed";
+      toast.error(msg);
     }
     setExporting(null);
   }

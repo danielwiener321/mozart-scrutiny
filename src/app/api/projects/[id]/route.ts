@@ -6,11 +6,13 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  console.log(`[scrutiny] GET /api/projects/${id} — request received`);
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
+    console.log(`[scrutiny] GET /api/projects/${id} — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -56,11 +58,13 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  console.log(`[scrutiny] PATCH /api/projects/${id} — request received`);
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
+    console.log(`[scrutiny] PATCH /api/projects/${id} — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -93,9 +97,11 @@ export async function PATCH(
     .single();
 
   if (error) {
+    console.log(`[scrutiny] PATCH /api/projects/${id} — Supabase error: ${error.message}`);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  console.log(`[scrutiny] PATCH /api/projects/${id} — success`);
   return NextResponse.json(data);
 }
 
@@ -104,11 +110,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
+  console.log(`[scrutiny] DELETE /api/projects/${id} — request received`);
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
+    console.log(`[scrutiny] DELETE /api/projects/${id} — unauthorized`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -154,8 +162,10 @@ export async function DELETE(
   const { error } = await supabase.from("projects").delete().eq("id", id);
 
   if (error) {
+    console.log(`[scrutiny] DELETE /api/projects/${id} — Supabase error: ${error.message}`);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  console.log(`[scrutiny] DELETE /api/projects/${id} — success`);
   return NextResponse.json({ success: true });
 }

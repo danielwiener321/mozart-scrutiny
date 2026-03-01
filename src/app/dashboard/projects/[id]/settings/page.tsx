@@ -87,9 +87,10 @@ export default function ProjectSettingsPage() {
         setError(data.error || "Failed to save");
         toast.error(data.error || "Failed to save");
       }
-    } catch {
-      setError("Failed to save settings");
-      toast.error("Failed to save settings");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to save settings";
+      setError(msg);
+      toast.error(msg);
     }
     setSaving(false);
   }
@@ -112,9 +113,10 @@ export default function ProjectSettingsPage() {
         toast.error(data.error || "Failed to delete project");
         setDeleting(false);
       }
-    } catch {
-      setError("Failed to delete project");
-      toast.error("Failed to delete project");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to delete project";
+      setError(msg);
+      toast.error(msg);
       setDeleting(false);
     }
   }

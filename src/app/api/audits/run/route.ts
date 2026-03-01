@@ -162,6 +162,7 @@ Return ONLY a valid JSON array, no other text. Return between 0 and 5 findings.`
 }
 
 export async function POST(request: NextRequest) {
+  console.log(`[scrutiny] POST /api/audits/run — request received`);
   const supabase = await createClient();
 
   const {
@@ -169,9 +170,11 @@ export async function POST(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
+    console.log(`[scrutiny] POST /api/audits/run — unauthorized (no user)`);
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  console.log(`[scrutiny] POST /api/audits/run — user=${user.id}`);
   const body = await request.json();
   const { projectId, journeyIds } = body;
 
@@ -201,15 +204,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Get user's LLM key
+  // Get user's LLM key (prefer validated keys, fall back to unvalidated)
   const { data: llmKeys } = await supabase
     .from("llm_keys")
-    .select("provider, api_key_encrypted")
+    .select("provider, api_key_encrypted, is_valid")
     .eq("user_id", user.id)
-    .eq("is_valid", true)
+    .or("is_valid.eq.true,is_valid.is.null")
     .limit(1);
 
   if (!llmKeys || llmKeys.length === 0) {
+    console.log(`[scrutiny] POST /api/audits/run — no LLM key found for user=${user.id}`);
     return NextResponse.json(
       { error: "No valid LLM API key found. Add one in Settings to enable AI-powered audits." },
       { status: 400 }
@@ -217,6 +221,10 @@ export async function POST(request: NextRequest) {
   }
 
   const llmKey = llmKeys[0];
+  if (llmKey.is_valid === null) {
+    console.log(`[scrutiny] POST /api/audits/run — falling back to unvalidated key provider=${llmKey.provider}`);
+  }
+  console.log(`[scrutiny] POST /api/audits/run — using LLM provider=${llmKey.provider}`);
 
   // Fetch journeys (optionally filtered by journeyIds)
   let journeyQuery = supabase
@@ -257,11 +265,13 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (auditError || !audit) {
+    console.log(`[scrutiny] POST /api/audits/run — Supabase error creating audit: ${auditError?.message}`);
     return NextResponse.json(
       { error: "Failed to create audit: " + (auditError?.message || "Unknown error") },
       { status: 500 }
     );
   }
+  console.log(`[scrutiny] POST /api/audits/run — audit created id=${audit.id}`);
 
   let browser;
 
@@ -506,6 +516,7 @@ export async function POST(request: NextRequest) {
       })
       .eq("id", audit.id);
 
+    console.log(`[scrutiny] POST /api/audits/run — completed audit=${audit.id} score=${score} findings=${allFindings.length}`);
     return NextResponse.json({
       auditId: audit.id,
       score,
@@ -513,6 +524,7 @@ export async function POST(request: NextRequest) {
       summary,
     });
   } catch (err) {
+    console.log(`[scrutiny] POST /api/audits/run — error: ${err instanceof Error ? err.message : err}`);
     // Close browser if still open
     if (browser) {
       try {
