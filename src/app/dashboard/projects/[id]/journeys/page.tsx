@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -24,12 +24,24 @@ interface Journey {
   step_count?: number;
 }
 
+interface JourneyStep {
+  id: string;
+  step_order: number;
+  action: string;
+  expected_outcome: string | null;
+}
+
 export default function JourneysPage() {
   const params = useParams();
   const projectId = params.id as string;
   const [journeys, setJourneys] = useState<Journey[]>([]);
   const [loading, setLoading] = useState(true);
   const [projectName, setProjectName] = useState("");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [stepsCache, setStepsCache] = useState<Record<string, JourneyStep[]>>(
+    {}
+  );
+  const [loadingSteps, setLoadingSteps] = useState<string | null>(null);
   const supabase = createClient();
 
   useEffect(() => {
@@ -66,11 +78,36 @@ export default function JourneysPage() {
     load();
   }, [projectId]);
 
+  const fetchSteps = useCallback(
+    async (journeyId: string) => {
+      if (stepsCache[journeyId]) return;
+      setLoadingSteps(journeyId);
+      const { data } = await supabase
+        .from("journey_steps")
+        .select("id, step_order, action, expected_outcome")
+        .eq("journey_id", journeyId)
+        .order("step_order", { ascending: true });
+      setStepsCache((prev) => ({ ...prev, [journeyId]: data || [] }));
+      setLoadingSteps(null);
+    },
+    [stepsCache, supabase]
+  );
+
+  function toggleExpand(journeyId: string) {
+    if (expandedId === journeyId) {
+      setExpandedId(null);
+    } else {
+      setExpandedId(journeyId);
+      fetchSteps(journeyId);
+    }
+  }
+
   async function handleDelete(id: string) {
     if (!confirm("Delete this journey?")) return;
     await supabase.from("journeys").delete().eq("id", id);
     toast.success("Journey deleted");
     setJourneys(journeys.filter((j) => j.id !== id));
+    if (expandedId === id) setExpandedId(null);
   }
 
   const priorityColors: Record<string, string> = {
@@ -139,48 +176,104 @@ export default function JourneysPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {journeys.map((journey) => (
-            <div
-              key={journey.id}
-              className="flex items-center justify-between rounded-xl border border-border bg-card p-4 hover:border-primary/30 transition-colors"
-            >
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="rounded-lg bg-primary/10 p-2 shrink-0">
-                  <Route size={18} className="text-primary" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold truncate">
-                    {journey.name}
-                  </h3>
-                  <div className="flex items-center gap-2 mt-1">
-                    {journey.persona && (
-                      <span className="text-xs text-muted-foreground">
-                        {journey.persona}
-                      </span>
-                    )}
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                        priorityColors[journey.priority] || priorityColors.medium
-                      }`}
+          {journeys.map((journey) => {
+            const isExpanded = expandedId === journey.id;
+            const steps = stepsCache[journey.id];
+            const isLoadingSteps = loadingSteps === journey.id;
+
+            return (
+              <div
+                key={journey.id}
+                className="rounded-xl border border-border bg-card overflow-hidden transition-colors hover:border-primary/30"
+              >
+                <div
+                  className="flex items-center justify-between p-4 cursor-pointer"
+                  onClick={() => toggleExpand(journey.id)}
+                >
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div className="rounded-lg bg-primary/10 p-2 shrink-0">
+                      <Route size={18} className="text-primary" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold truncate">
+                        {journey.name}
+                      </h3>
+                      <div className="flex items-center gap-2 mt-1">
+                        {journey.persona && (
+                          <span className="text-xs text-muted-foreground">
+                            {journey.persona}
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                            priorityColors[journey.priority] ||
+                            priorityColors.medium
+                          }`}
+                        >
+                          {journey.priority}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {journey.step_count} steps
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(journey.id);
+                      }}
+                      className="rounded-lg p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                     >
-                      {journey.priority}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {journey.step_count} steps
-                    </span>
+                      <Trash2 size={14} />
+                    </button>
+                    <ChevronRight
+                      size={16}
+                      className={`text-muted-foreground transition-transform duration-200 ${
+                        isExpanded ? "rotate-90" : ""
+                      }`}
+                    />
                   </div>
                 </div>
+
+                {isExpanded && (
+                  <div className="border-t border-border px-4 py-3 bg-muted/30">
+                    {isLoadingSteps ? (
+                      <div className="flex items-center justify-center py-4">
+                        <Loader2
+                          size={16}
+                          className="animate-spin text-muted-foreground"
+                        />
+                      </div>
+                    ) : !steps || steps.length === 0 ? (
+                      <p className="text-sm text-muted-foreground py-2">
+                        No steps defined for this journey.
+                      </p>
+                    ) : (
+                      <ol className="space-y-2">
+                        {steps.map((step) => (
+                          <li key={step.id} className="flex gap-3 text-sm">
+                            <span className="shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-medium flex items-center justify-center mt-0.5">
+                              {step.step_order}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-medium">{step.action}</p>
+                              {step.expected_outcome && (
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                  Expected: {step.expected_outcome}
+                                </p>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  onClick={() => handleDelete(journey.id)}
-                  className="rounded-lg p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

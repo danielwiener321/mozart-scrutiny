@@ -11,13 +11,12 @@ import {
   KeyRound,
   Cookie,
   Shield,
-  MonitorPlay,
   CheckCircle2,
   Save,
   Trash2,
 } from "lucide-react";
 
-type AuthMethod = "credentials" | "cookie" | "token" | "playwright";
+type AuthMethod = "credentials" | "cookie" | "token";
 
 interface AuthConfig {
   method: AuthMethod;
@@ -36,10 +35,6 @@ interface AuthConfig {
   token_type?: string;
   token_value?: string;
   token_header?: string;
-  // playwright
-  recorded_cookies?: string;
-  recorded_storage?: string;
-  recorded_at?: string;
 }
 
 export default function AuthConfigPage() {
@@ -100,10 +95,6 @@ export default function AuthConfigPage() {
       authConfig.token_type = config.token_type || "Bearer";
       authConfig.token_value = config.token_value;
       authConfig.token_header = config.token_header || "Authorization";
-    } else if (method === "playwright") {
-      authConfig.recorded_cookies = config.recorded_cookies;
-      authConfig.recorded_storage = config.recorded_storage;
-      authConfig.recorded_at = config.recorded_at;
     }
 
     const { error } = await supabase
@@ -157,7 +148,7 @@ export default function AuthConfigPage() {
       id: "credentials",
       icon: <KeyRound size={18} />,
       label: "Username / Password",
-      description: "Scrutiny replays your login form during audits",
+      description: "Scrutiny uses these credentials to access authenticated pages during crawling",
     },
     {
       id: "cookie",
@@ -170,12 +161,6 @@ export default function AuthConfigPage() {
       icon: <Shield size={18} />,
       label: "Auth Token",
       description: "Bearer token, API key, or custom header auth",
-    },
-    {
-      id: "playwright",
-      icon: <MonitorPlay size={18} />,
-      label: "Record Login",
-      description: "Record a login session with Playwright (paste captured state)",
     },
   ];
 
@@ -204,7 +189,7 @@ export default function AuthConfigPage() {
       </div>
 
       {/* Method selector */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-3 gap-3">
         {methods.map((m) => (
           <button
             key={m.id}
@@ -339,40 +324,6 @@ export default function AuthConfigPage() {
               onChange={(v) => updateField("token_value", v)}
               mono
             />
-          </>
-        )}
-
-        {method === "playwright" && (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Run Playwright locally, log in to your app, then paste the
-              captured browser state below. Scrutiny will replay this state
-              during audits.
-            </p>
-            <div className="rounded-lg bg-muted/50 p-3 text-xs font-mono text-muted-foreground space-y-1">
-              <p># Run in your terminal:</p>
-              <p>npx playwright codegen --save-storage=auth.json yourapp.com</p>
-              <p># Then paste the contents of auth.json below</p>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1.5">
-                Browser Storage State (JSON)
-              </label>
-              <textarea
-                rows={8}
-                value={config.recorded_storage || ""}
-                onChange={(e) =>
-                  updateField("recorded_storage", e.target.value)
-                }
-                placeholder='{"cookies": [...], "origins": [...]}'
-                className="w-full rounded-lg border border-border bg-input px-3 py-2 text-sm font-mono placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary resize-y"
-              />
-            </div>
-            {config.recorded_at && (
-              <p className="text-xs text-muted-foreground">
-                Recorded: {new Date(config.recorded_at).toLocaleString()}
-              </p>
-            )}
           </>
         )}
       </div>
