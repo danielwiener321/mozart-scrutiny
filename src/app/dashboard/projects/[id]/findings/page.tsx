@@ -159,8 +159,18 @@ export default function FindingsPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 size={24} className="animate-spin text-muted-foreground" />
+        <div className="rounded-xl border border-border bg-card overflow-hidden">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="flex items-center gap-4 px-4 py-3 border-b border-border last:border-0"
+            >
+              <div className="h-4 w-4 rounded bg-muted animate-pulse" />
+              <div className="h-5 w-16 rounded-full bg-muted animate-pulse" />
+              <div className="h-5 w-20 rounded-full bg-muted animate-pulse" />
+              <div className="h-4 flex-1 rounded bg-muted animate-pulse" />
+            </div>
+          ))}
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-16">
@@ -168,16 +178,24 @@ export default function FindingsPage() {
           <h2 className="text-lg font-semibold">
             {findings.length === 0 ? "No findings yet" : "No matching findings"}
           </h2>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p className="text-sm text-muted-foreground mt-1 mb-4">
             {findings.length === 0
               ? "Run an audit to discover UX issues"
               : "Try adjusting your filters"}
           </p>
+          {findings.length === 0 && (
+            <Link
+              href={`/dashboard/projects/${projectId}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Run an Audit
+            </Link>
+          )}
         </div>
       ) : (
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
+        <div className="rounded-xl border border-border bg-card overflow-x-auto">
           {/* Table header */}
-          <div className="grid grid-cols-[auto_100px_100px_1fr] gap-4 border-b border-border px-4 py-3 text-xs font-medium text-muted-foreground uppercase">
+          <div className="hidden sm:grid grid-cols-[auto_100px_100px_1fr] gap-4 border-b border-border px-4 py-3 text-xs font-medium text-muted-foreground uppercase min-w-[500px]">
             <div className="w-6" />
             <div>Severity</div>
             <div>Category</div>
@@ -194,7 +212,7 @@ export default function FindingsPage() {
                 <div key={finding.id}>
                   <button
                     onClick={() => toggleExpanded(finding.id)}
-                    className="grid w-full grid-cols-[auto_100px_100px_1fr] gap-4 px-4 py-3 text-left hover:bg-accent/50 transition-colors items-center"
+                    className="flex sm:grid w-full sm:grid-cols-[auto_100px_100px_1fr] gap-2 sm:gap-4 px-4 py-3 text-left hover:bg-accent/50 transition-colors items-center flex-wrap min-w-0"
                   >
                     <div className="w-6 flex items-center justify-center">
                       {isExpanded ? (

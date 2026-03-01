@@ -6,10 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 import {
   Plus,
   Search,
-  Route,
   AlertTriangle,
   ArrowRight,
-  TrendingUp,
   FolderKanban,
   Settings,
 } from "lucide-react";
@@ -21,6 +19,15 @@ import {
   Tooltip,
   ResponsiveContainer,
   Cell,
+  PieChart,
+  Pie,
+  LineChart,
+  Line,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
 } from "recharts";
 
 const severityData = [
@@ -30,6 +37,13 @@ const severityData = [
   { name: "Cosmetic", count: 0, color: "#6366f1" },
 ];
 
+const tooltipStyle = {
+  background: "#18181b",
+  border: "1px solid #27272a",
+  borderRadius: "8px",
+  color: "#fafafa",
+};
+
 export default function DashboardHome() {
   const [stats, setStats] = useState({
     projects: 0,
@@ -38,9 +52,19 @@ export default function DashboardHome() {
     avgScore: 0,
   });
   const [recentAudits, setRecentAudits] = useState<
-    { id: string; project_name: string; score: number | null; status: string; created_at: string }[]
+    { id: string; project_name: string; project_id: string; score: number | null; status: string; created_at: string }[]
   >([]);
   const [chartData, setChartData] = useState(severityData);
+  const [scoreTrend, setScoreTrend] = useState<
+    { date: string; score: number }[]
+  >([]);
+  const [auditsOverTime, setAuditsOverTime] = useState<
+    { month: string; count: number }[]
+  >([]);
+  const [categoryData, setCategoryData] = useState<
+    { category: string; count: number; fullMark: number }[]
+  >([]);
+  const [loading, setLoading] = useState(true);
   const supabase = createClient();
 
   useEffect(() => {
@@ -53,29 +77,23 @@ export default function DashboardHome() {
         .from("audits")
         .select("id, score, status, created_at, project_id", { count: "exact" })
         .order("created_at", { ascending: false })
-        .limit(5);
+        .limit(20);
 
       const { count: findingCount } = await supabase
         .from("findings")
         .select("id", { count: "exact", head: true });
 
       // Get severity distribution
-      const { data: criticals } = await supabase
+      const { data: allFindings } = await supabase
         .from("findings")
-        .select("id", { count: "exact", head: true })
-        .eq("severity", "critical");
-      const { data: majors } = await supabase
-        .from("findings")
-        .select("id", { count: "exact", head: true })
-        .eq("severity", "major");
-      const { data: minors } = await supabase
-        .from("findings")
-        .select("id", { count: "exact", head: true })
-        .eq("severity", "minor");
-      const { data: cosmetics } = await supabase
-        .from("findings")
-        .select("id", { count: "exact", head: true })
-        .eq("severity", "cosmetic");
+        .select("severity, category");
+
+      const sevCounts: Record<string, number> = { critical: 0, major: 0, minor: 0, cosmetic: 0 };
+      const catCounts: Record<string, number> = {};
+      for (const f of allFindings || []) {
+        sevCounts[f.severity] = (sevCounts[f.severity] || 0) + 1;
+        catCounts[f.category] = (catCounts[f.category] || 0) + 1;
+      }
 
       const scores = (audits || [])
         .filter((a) => a.score !== null)
@@ -102,22 +120,70 @@ export default function DashboardHome() {
           (projectData || []).map((p) => [p.id, p.name])
         );
         setRecentAudits(
-          audits.map((a) => ({
+          audits.slice(0, 5).map((a) => ({
             id: a.id,
             project_name: projectMap.get(a.project_id) || "Unknown",
+            project_id: a.project_id,
             score: a.score,
             status: a.status,
             created_at: a.created_at,
           }))
         );
+
+        // Score trend (all audits with scores, ascending by date)
+        const scored = audits
+          .filter((a) => a.score !== null)
+          .reverse();
+        setScoreTrend(
+          scored.map((a) => ({
+            date: new Date(a.created_at).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+            }),
+            score: a.score as number,
+          }))
+        );
+
+        // Audits over time (group by month)
+        const monthMap: Record<string, number> = {};
+        for (const a of audits) {
+          const month = new Date(a.created_at).toLocaleDateString("en-US", {
+            month: "short",
+            year: "2-digit",
+          });
+          monthMap[month] = (monthMap[month] || 0) + 1;
+        }
+        setAuditsOverTime(
+          Object.entries(monthMap)
+            .reverse()
+            .map(([month, count]) => ({ month, count }))
+        );
       }
 
       setChartData([
-        { name: "Critical", count: criticals?.length || 0, color: "#ef4444" },
-        { name: "Major", count: majors?.length || 0, color: "#f97316" },
-        { name: "Minor", count: minors?.length || 0, color: "#eab308" },
-        { name: "Cosmetic", count: cosmetics?.length || 0, color: "#6366f1" },
+        { name: "Critical", count: sevCounts.critical, color: "#ef4444" },
+        { name: "Major", count: sevCounts.major, color: "#f97316" },
+        { name: "Minor", count: sevCounts.minor, color: "#eab308" },
+        { name: "Cosmetic", count: sevCounts.cosmetic, color: "#6366f1" },
       ]);
+
+      const categoryLabels: Record<string, string> = {
+        functional: "Functional",
+        ux: "UX",
+        accessibility: "A11y",
+        performance: "Perf",
+        visual: "Visual",
+      };
+      const maxCat = Math.max(...Object.values(catCounts), 1);
+      setCategoryData(
+        Object.entries(catCounts).map(([cat, count]) => ({
+          category: categoryLabels[cat] || cat,
+          count,
+          fullMark: maxCat,
+        }))
+      );
+
+      setLoading(false);
     }
 
     loadDashboard();
@@ -133,11 +199,11 @@ export default function DashboardHome() {
       </div>
 
       {/* Health Score + Stats */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         {/* UX Health Score */}
-        <div className="col-span-1 flex flex-col items-center justify-center rounded-xl border border-border bg-card p-6">
-          <div className="relative h-32 w-32">
-            <svg className="h-32 w-32 -rotate-90" viewBox="0 0 120 120">
+        <div className="col-span-2 sm:col-span-1 flex flex-col items-center justify-center rounded-xl border border-border bg-card p-6">
+          <div className="relative h-28 w-28 sm:h-32 sm:w-32">
+            <svg className="h-full w-full -rotate-90" viewBox="0 0 120 120">
               <circle
                 cx="60"
                 cy="60"
@@ -174,7 +240,7 @@ export default function DashboardHome() {
         </div>
 
         {/* Stat cards */}
-        <div className="rounded-xl border border-border bg-card p-6">
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-blue-500/10 p-2">
               <FolderKanban size={20} className="text-blue-500" />
@@ -186,7 +252,7 @@ export default function DashboardHome() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-6">
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-green-500/10 p-2">
               <Search size={20} className="text-green-500" />
@@ -198,7 +264,7 @@ export default function DashboardHome() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-6">
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-orange-500/10 p-2">
               <AlertTriangle size={20} className="text-orange-500" />
@@ -211,97 +277,225 @@ export default function DashboardHome() {
         </div>
       </div>
 
+      {/* Charts Row 1 */}
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Issues by Severity */}
+        {/* Severity Distribution Pie Chart */}
         <div className="rounded-xl border border-border bg-card p-6">
-          <h2 className="text-sm font-semibold mb-4">Issues by Severity</h2>
-          <div className="h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} barCategoryGap="25%">
-                <XAxis
-                  dataKey="name"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: "#a1a1aa", fontSize: 12 }}
+          <h2 className="text-sm font-semibold mb-4">Severity Distribution</h2>
+          {loading ? (
+            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+          ) : (
+            <div className="h-48">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={chartData.filter((d) => d.count > 0)}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={40}
+                    outerRadius={70}
+                    dataKey="count"
+                    nameKey="name"
+                    strokeWidth={0}
+                  >
+                    {chartData
+                      .filter((d) => d.count > 0)
+                      .map((entry, index) => (
+                        <Cell key={index} fill={entry.color} />
+                      ))}
+                  </Pie>
+                  <Tooltip contentStyle={tooltipStyle} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-4 mt-2">
+            {chartData.map((d) => (
+              <div key={d.name} className="flex items-center gap-1.5">
+                <div
+                  className="h-2.5 w-2.5 rounded-full"
+                  style={{ background: d.color }}
                 />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: "#a1a1aa", fontSize: 12 }}
-                  allowDecimals={false}
-                />
-                <Tooltip
-                  contentStyle={{
-                    background: "#18181b",
-                    border: "1px solid #27272a",
-                    borderRadius: "8px",
-                    color: "#fafafa",
-                  }}
-                />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                  {chartData.map((entry, index) => (
-                    <Cell key={index} fill={entry.color} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+                <span className="text-xs text-muted-foreground">
+                  {d.name}: {d.count}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* Recent Audits */}
+        {/* UX Score Trend Line Chart */}
         <div className="rounded-xl border border-border bg-card p-6">
-          <h2 className="text-sm font-semibold mb-4">Recent Audits</h2>
-          {recentAudits.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Search size={32} className="text-muted-foreground mb-3" />
-              <p className="text-sm text-muted-foreground">
-                No audits yet. Create a project to get started.
+          <h2 className="text-sm font-semibold mb-4">UX Score Trend</h2>
+          {loading ? (
+            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+          ) : scoreTrend.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 text-center">
+              <Search size={24} className="text-muted-foreground mb-2" />
+              <p className="text-xs text-muted-foreground">
+                Run audits to see score trends
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {recentAudits.map((audit) => (
-                <div
-                  key={audit.id}
-                  className="flex items-center justify-between rounded-lg bg-muted/50 px-4 py-3"
-                >
-                  <div>
-                    <p className="text-sm font-medium">{audit.project_name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(audit.created_at).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                        audit.status === "completed"
-                          ? "bg-green-500/10 text-green-500"
-                          : audit.status === "running"
-                          ? "bg-blue-500/10 text-blue-500"
-                          : audit.status === "failed"
-                          ? "bg-red-500/10 text-red-500"
-                          : "bg-zinc-500/10 text-zinc-400"
-                      }`}
-                    >
-                      {audit.status}
-                    </span>
-                    {audit.score !== null && (
-                      <span className="text-sm font-semibold">
-                        {audit.score}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
+            <div className="h-48">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={scoreTrend}>
+                  <XAxis
+                    dataKey="date"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#a1a1aa", fontSize: 12 }}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#a1a1aa", fontSize: 12 }}
+                  />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Line
+                    type="monotone"
+                    dataKey="score"
+                    stroke="#3b82f6"
+                    strokeWidth={2}
+                    dot={{ fill: "#3b82f6", r: 4 }}
+                    activeDot={{ r: 6 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
             </div>
           )}
         </div>
       </div>
 
+      {/* Charts Row 2 */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Audits Over Time Bar Chart */}
+        <div className="rounded-xl border border-border bg-card p-6">
+          <h2 className="text-sm font-semibold mb-4">Audits Over Time</h2>
+          {loading ? (
+            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+          ) : auditsOverTime.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 text-center">
+              <Search size={24} className="text-muted-foreground mb-2" />
+              <p className="text-xs text-muted-foreground">
+                No audits yet
+              </p>
+            </div>
+          ) : (
+            <div className="h-48">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={auditsOverTime} barCategoryGap="25%">
+                  <XAxis
+                    dataKey="month"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#a1a1aa", fontSize: 12 }}
+                  />
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#a1a1aa", fontSize: 12 }}
+                    allowDecimals={false}
+                  />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Bar dataKey="count" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Category Breakdown Radar Chart */}
+        <div className="rounded-xl border border-border bg-card p-6">
+          <h2 className="text-sm font-semibold mb-4">Category Breakdown</h2>
+          {loading ? (
+            <div className="h-48 animate-pulse rounded-lg bg-muted" />
+          ) : categoryData.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 text-center">
+              <Search size={24} className="text-muted-foreground mb-2" />
+              <p className="text-xs text-muted-foreground">
+                No findings to categorize yet
+              </p>
+            </div>
+          ) : (
+            <div className="h-48">
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart data={categoryData}>
+                  <PolarGrid stroke="#27272a" />
+                  <PolarAngleAxis
+                    dataKey="category"
+                    tick={{ fill: "#a1a1aa", fontSize: 11 }}
+                  />
+                  <PolarRadiusAxis tick={false} axisLine={false} />
+                  <Radar
+                    dataKey="count"
+                    stroke="#3b82f6"
+                    fill="#3b82f6"
+                    fillOpacity={0.3}
+                  />
+                  <Tooltip contentStyle={tooltipStyle} />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Recent Audits */}
+      <div className="rounded-xl border border-border bg-card p-6">
+        <h2 className="text-sm font-semibold mb-4">Recent Audits</h2>
+        {recentAudits.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-center">
+            <Search size={32} className="text-muted-foreground mb-3" />
+            <p className="text-sm text-muted-foreground">
+              No audits yet. Create a project to get started.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {recentAudits.map((audit) => (
+              <Link
+                key={audit.id}
+                href={`/dashboard/projects/${audit.project_id}/audits/${audit.id}`}
+                className="flex items-center justify-between rounded-lg bg-muted/50 px-4 py-3 hover:bg-accent/50 transition-colors"
+              >
+                <div>
+                  <p className="text-sm font-medium">{audit.project_name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {new Date(audit.created_at).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                      audit.status === "completed"
+                        ? "bg-green-500/10 text-green-500"
+                        : audit.status === "running"
+                        ? "bg-blue-500/10 text-blue-500"
+                        : audit.status === "failed"
+                        ? "bg-red-500/10 text-red-500"
+                        : "bg-zinc-500/10 text-zinc-400"
+                    }`}
+                  >
+                    {audit.status}
+                  </span>
+                  {audit.score !== null && (
+                    <span className="text-sm font-semibold">
+                      {audit.score}
+                    </span>
+                  )}
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Quick Actions */}
       <div>
         <h2 className="text-sm font-semibold mb-3">Quick Actions</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 grid-cols-1 sm:grid-cols-3">
           <Link
             href="/dashboard/projects/new"
             className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 hover:bg-accent transition-colors"
@@ -309,13 +503,13 @@ export default function DashboardHome() {
             <div className="rounded-lg bg-primary/10 p-2">
               <Plus size={18} className="text-primary" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium">New Project</p>
               <p className="text-xs text-muted-foreground">
                 Add a product to audit
               </p>
             </div>
-            <ArrowRight size={16} className="ml-auto text-muted-foreground" />
+            <ArrowRight size={16} className="ml-auto text-muted-foreground shrink-0" />
           </Link>
 
           <Link
@@ -325,13 +519,13 @@ export default function DashboardHome() {
             <div className="rounded-lg bg-green-500/10 p-2">
               <Search size={18} className="text-green-500" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium">Run Audit</p>
               <p className="text-xs text-muted-foreground">
                 Start a UX audit
               </p>
             </div>
-            <ArrowRight size={16} className="ml-auto text-muted-foreground" />
+            <ArrowRight size={16} className="ml-auto text-muted-foreground shrink-0" />
           </Link>
 
           <Link
@@ -341,13 +535,13 @@ export default function DashboardHome() {
             <div className="rounded-lg bg-orange-500/10 p-2">
               <Settings size={18} className="text-orange-500" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-medium">API Keys</p>
               <p className="text-xs text-muted-foreground">
                 Configure LLM keys
               </p>
             </div>
-            <ArrowRight size={16} className="ml-auto text-muted-foreground" />
+            <ArrowRight size={16} className="ml-auto text-muted-foreground shrink-0" />
           </Link>
         </div>
       </div>

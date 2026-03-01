@@ -23,6 +23,8 @@ import {
   Sparkles,
   Zap,
   BookOpen,
+  Settings as SettingsIcon,
+  GitCompare,
 } from "lucide-react";
 
 interface Project {
@@ -238,8 +240,19 @@ export default function ProjectDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 size={24} className="animate-spin text-muted-foreground" />
+      <div className="space-y-6">
+        <div className="h-4 w-24 rounded bg-muted animate-pulse" />
+        <div className="h-8 w-64 rounded bg-muted animate-pulse" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="rounded-xl border border-border bg-card p-5">
+              <div className="h-3 w-16 rounded bg-muted animate-pulse mb-3" />
+              <div className="h-7 w-10 rounded bg-muted animate-pulse" />
+            </div>
+          ))}
+        </div>
+        <div className="h-40 rounded-xl border border-border bg-card animate-pulse" />
+        <div className="h-32 rounded-xl border border-border bg-card animate-pulse" />
       </div>
     );
   }
@@ -285,12 +298,20 @@ export default function ProjectDetailPage() {
               </div>
             )}
           </div>
-          <button
-            onClick={handleDelete}
-            className="rounded-lg border border-border p-2 text-muted-foreground hover:text-destructive hover:border-destructive transition-colors"
-          >
-            <Trash2 size={16} />
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/dashboard/projects/${projectId}/settings`}
+              className="rounded-lg border border-border p-2 text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors"
+            >
+              <SettingsIcon size={16} />
+            </Link>
+            <button
+              onClick={handleDelete}
+              className="rounded-lg border border-border p-2 text-muted-foreground hover:text-destructive hover:border-destructive transition-colors"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
         </div>
         {project.description && (
           <p className="text-sm text-muted-foreground mt-2">
@@ -614,40 +635,74 @@ function AuditsTab({ projectId }: { projectId: string }) {
 
   if (loading) {
     return (
-      <div className="flex justify-center py-8">
-        <Loader2 size={20} className="animate-spin text-muted-foreground" />
+      <div className="space-y-3">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3"
+          >
+            <div className="flex items-center gap-3">
+              <div className="h-4 w-4 rounded-full bg-muted animate-pulse" />
+              <div className="space-y-1.5">
+                <div className="h-4 w-24 rounded bg-muted animate-pulse" />
+                <div className="h-3 w-32 rounded bg-muted animate-pulse" />
+              </div>
+            </div>
+            <div className="h-5 w-12 rounded bg-muted animate-pulse" />
+          </div>
+        ))}
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <p className="text-sm text-muted-foreground">
           {audits.length} audit{audits.length !== 1 ? "s" : ""} run
         </p>
-        <button
-          onClick={handleRunAudit}
-          disabled={running}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-        >
-          {running ? (
-            <Loader2 size={16} className="animate-spin" />
-          ) : (
-            <Play size={16} />
+        <div className="flex items-center gap-2">
+          {audits.length >= 2 && (
+            <Link
+              href={`/dashboard/projects/${projectId}/audits/compare`}
+              className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-accent transition-colors"
+            >
+              <GitCompare size={16} />
+              Compare
+            </Link>
           )}
-          {running ? "Running Audit..." : "Run Audit"}
-        </button>
+          <button
+            onClick={handleRunAudit}
+            disabled={running}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {running ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Play size={16} />
+            )}
+            {running ? "Running Audit..." : "Run Audit"}
+          </button>
+        </div>
       </div>
 
       {runError && <p className="text-sm text-destructive">{runError}</p>}
 
       {audits.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-12 text-center">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-12 text-center">
           <Search size={32} className="text-muted-foreground mb-3" />
-          <p className="text-sm text-muted-foreground">
-            No audits yet. Create journeys first, then run an audit.
+          <h3 className="text-sm font-semibold">No audits yet</h3>
+          <p className="text-sm text-muted-foreground mt-1 mb-4">
+            Run your first audit to discover UX issues
           </p>
+          <button
+            onClick={handleRunAudit}
+            disabled={running}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {running ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
+            {running ? "Running..." : "Run First Audit"}
+          </button>
         </div>
       ) : (
         <div className="space-y-2">

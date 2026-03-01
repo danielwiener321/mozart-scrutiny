@@ -196,8 +196,21 @@ export default function AuditDetailPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 size={24} className="animate-spin text-muted-foreground" />
+      <div className="space-y-6">
+        <div className="h-6 w-32 rounded bg-muted animate-pulse" />
+        <div className="h-8 w-64 rounded bg-muted animate-pulse" />
+        <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="rounded-xl border border-border bg-card p-5">
+              <div className="h-3 w-16 rounded bg-muted animate-pulse mb-2" />
+              <div className="h-8 w-12 rounded bg-muted animate-pulse" />
+            </div>
+          ))}
+        </div>
+        <div className="h-20 rounded-xl border border-border bg-card animate-pulse" />
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="h-16 rounded-xl border border-border bg-card animate-pulse" />
+        ))}
       </div>
     );
   }
@@ -257,18 +270,27 @@ export default function AuditDetailPage() {
               )}
             </div>
           </div>
-          <a
-            href={`/api/findings/export?auditId=${auditId}`}
-            className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-accent transition-colors"
-          >
-            <Download size={14} />
-            Export CSV
-          </a>
+          <div className="flex items-center gap-2 flex-wrap">
+            <a
+              href={`/api/reports/${auditId}/pdf`}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+            >
+              <Download size={14} />
+              PDF Report
+            </a>
+            <a
+              href={`/api/findings/export?auditId=${auditId}`}
+              className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-accent transition-colors"
+            >
+              <Download size={14} />
+              Export CSV
+            </a>
+          </div>
         </div>
       </div>
 
       {/* Score + summary */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-5">
           <p className="text-xs font-medium text-muted-foreground uppercase mb-1">
             UX Score

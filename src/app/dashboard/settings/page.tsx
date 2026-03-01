@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Key, Loader2, Trash2, CheckCircle2, XCircle, Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
+import { Key, Loader2, Trash2, CheckCircle2, XCircle, Eye, EyeOff, Bell, ArrowRight } from "lucide-react";
 
 interface LlmKey {
   id: string;
@@ -153,9 +154,28 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl font-bold">Settings</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Manage your LLM API keys (BYOK)
+          Manage your LLM API keys and preferences
         </p>
       </div>
+
+      {/* Notification Preferences Link */}
+      <Link
+        href="/dashboard/settings/notifications"
+        className="flex items-center justify-between rounded-xl border border-border bg-card p-5 hover:border-primary/50 transition-colors"
+      >
+        <div className="flex items-center gap-3">
+          <div className="rounded-lg bg-primary/10 p-2">
+            <Bell size={18} className="text-primary" />
+          </div>
+          <div>
+            <p className="text-sm font-medium">Notification Preferences</p>
+            <p className="text-xs text-muted-foreground">
+              Configure email alerts for audits and critical findings
+            </p>
+          </div>
+        </div>
+        <ArrowRight size={16} className="text-muted-foreground" />
+      </Link>
 
       <div className="rounded-xl border border-border bg-card">
         <div className="border-b border-border px-5 py-4">

@@ -106,15 +106,26 @@ export default function JourneysPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 size={24} className="animate-spin text-muted-foreground" />
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="flex items-center gap-4 rounded-xl border border-border bg-card p-4"
+            >
+              <div className="h-10 w-10 rounded-lg bg-muted animate-pulse" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-48 rounded bg-muted animate-pulse" />
+                <div className="h-3 w-32 rounded bg-muted animate-pulse" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : journeys.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-16">
           <Route size={40} className="text-muted-foreground mb-4" />
           <h2 className="text-lg font-semibold">No journeys yet</h2>
           <p className="text-sm text-muted-foreground mt-1 mb-4">
-            Create user journeys to define what to audit
+            Create a journey to start monitoring user flows
           </p>
           <Link
             href={`/dashboard/projects/${projectId}/journeys/new`}
