@@ -415,11 +415,12 @@ export async function POST(request: NextRequest) {
     // Build site overview once (shared across all evaluations)
     const siteOverview = buildSiteOverview(knowledgeItems as KnowledgeItem[]);
 
-    // Cap journeys per run to avoid Vercel timeout (max 3 — prioritize critical/high)
+    // Cap journeys per run to avoid Vercel timeout (max 2 — prioritize critical/high)
+    // 3 journeys × ~3 LLM steps each was hitting 55s client timeout on slow AI responses
     const priorityOrder: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
     const cappedJourneys = [...journeys]
       .sort((a, b) => (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2))
-      .slice(0, 3);
+      .slice(0, 2);
 
     // Process journeys in parallel (steps within each journey stay sequential)
     const journeyResults = await Promise.all(
