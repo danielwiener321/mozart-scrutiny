@@ -487,9 +487,19 @@ export default function ProjectDetailPage() {
               </p>
             )}
             {summaryResult && (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {summaryResult}
-              </p>
+              <div className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${summaryResult.startsWith("Error:") ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-green-500/40 bg-green-500/10 text-green-400"}`}>
+                {summaryResult.startsWith("Error:") ? (
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                ) : (
+                  <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
+                )}
+                <span>{summaryResult.startsWith("Error:") ? summaryResult.replace("Error: ", "") : summaryResult}</span>
+                {summaryResult.startsWith("Error:") && summaryResult.includes("API key") && (
+                  <Link href="/dashboard/settings" className="ml-auto shrink-0 font-medium underline">
+                    Add key →
+                  </Link>
+                )}
+              </div>
             )}
           </div>
 
@@ -520,9 +530,19 @@ export default function ProjectDetailPage() {
               on crawled pages and extracted features.
             </p>
             {journeyGenResult && (
-              <p className="mt-2 text-sm text-muted-foreground">
-                {journeyGenResult}
-              </p>
+              <div className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${journeyGenResult.startsWith("Error:") ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-green-500/40 bg-green-500/10 text-green-400"}`}>
+                {journeyGenResult.startsWith("Error:") ? (
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                ) : (
+                  <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
+                )}
+                <span>{journeyGenResult.startsWith("Error:") ? journeyGenResult.replace("Error: ", "") : journeyGenResult}</span>
+                {journeyGenResult.startsWith("Error:") && journeyGenResult.includes("API key") && (
+                  <Link href="/dashboard/settings" className="ml-auto shrink-0 font-medium underline">
+                    Add key →
+                  </Link>
+                )}
+              </div>
             )}
           </div>
         </Tabs.Content>
