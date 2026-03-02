@@ -32,6 +32,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Auto-expire stale running audits (>10 min) — fire-and-forget
+  const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  supabase
+    .from("audits")
+    .update({ status: "failed", completed_at: new Date().toISOString() })
+    .eq("user_id", user!.id)
+    .eq("status", "running")
+    .lt("started_at", tenMinAgo)
+    .then(() => {/* fire-and-forget */});
+
   // Verify project ownership
   const { data: project } = await supabase
     .from("projects")
