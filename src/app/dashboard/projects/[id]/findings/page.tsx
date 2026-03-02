@@ -352,7 +352,7 @@ export default function FindingsPage() {
                     </div>
                     {/* Mobile: stacked layout, Desktop: grid columns */}
                     <div className="flex flex-col gap-1.5 sm:contents min-w-0 flex-1">
-                      <div className="text-sm font-medium truncate sm:order-last">
+                      <div className="text-sm font-medium sm:order-last">
                         {finding.title}
                       </div>
                       <div className="flex items-center gap-2 sm:contents">
