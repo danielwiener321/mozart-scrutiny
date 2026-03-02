@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { callLLM } from "@/lib/llm/index";
 
 interface KnowledgeItem {
@@ -239,6 +240,28 @@ export async function generateJourneys(params: {
     throw new Error("No knowledge items found. Crawl the website and extract features first.");
   }
 
+  // Fetch existing journeys for dedup
+  const { data: existingJourneys } = await supabase
+    .from("journeys")
+    .select("id, name, persona, priority")
+    .eq("project_id", projectId);
+
+  const existingFingerprints = new Set<string>();
+  if (existingJourneys && existingJourneys.length > 0) {
+    for (const ej of existingJourneys) {
+      const { data: ejSteps } = await supabase
+        .from("journey_steps")
+        .select("action")
+        .eq("journey_id", ej.id)
+        .order("step_order");
+      const stepsStr = (ejSteps || []).map((s: { action: string }) => s.action).join("|");
+      const fp = createHash("sha256")
+        .update((ej.name || "").toLowerCase() + (ej.persona || "").toLowerCase() + stepsStr)
+        .digest("hex");
+      existingFingerprints.add(fp);
+    }
+  }
+
   let context = `Product: ${project.name}\nURL: ${project.url || "N/A"}\n`;
   if (project.product_summary) {
     context += `\nProduct Summary:\n${project.product_summary}\n`;
@@ -274,10 +297,19 @@ export async function generateJourneys(params: {
     }
   }
 
+  // Include existing journeys as context so LLM generates only NEW ones
+  let existingJourneysContext = "";
+  if (existingJourneys && existingJourneys.length > 0) {
+    existingJourneysContext = "\nExisting journeys (DO NOT regenerate these, generate only NEW ones):\n";
+    for (const ej of existingJourneys) {
+      existingJourneysContext += `- "${ej.name}" (persona: ${ej.persona || "N/A"}, priority: ${ej.priority})\n`;
+    }
+  }
+
   const prompt = `Based on this product knowledge, generate realistic user journeys that should be tested in a UX audit.
 
 ${context}
-
+${existingJourneysContext}
 Generate 3-5 user journeys as a JSON array. Each journey should have:
 - "name": descriptive journey name (e.g., "New user signup flow")
 - "persona": who performs this journey (e.g., "New visitor", "Returning customer")
@@ -290,7 +322,7 @@ Focus on the most important user flows:
 - Core product flows (signup, login, main features)
 - Key conversion flows (purchase, subscribe, contact)
 - Navigation and discovery flows
-
+${existingJourneysContext ? "\nIMPORTANT: Do NOT generate journeys that duplicate the existing ones listed above. Generate only NEW, different journeys." : ""}
 Return ONLY valid JSON array, no other text.`;
 
   const llmResponse = await callLLM(apiKey, provider, prompt, {
@@ -307,6 +339,16 @@ Return ONLY valid JSON array, no other text.`;
   const insertedJourneys: { id: string; name: string; stepCount: number }[] = [];
 
   for (const journey of journeys) {
+    // Dedup: check fingerprint against existing journeys
+    const stepsStr = (journey.steps || []).map((s) => s.action).join("|");
+    const fp = createHash("sha256")
+      .update((journey.name || "").toLowerCase() + (journey.persona || "").toLowerCase() + stepsStr)
+      .digest("hex");
+
+    if (existingFingerprints.has(fp)) {
+      continue; // Skip duplicate journey
+    }
+
     const priority = validPriorities.includes(journey.priority)
       ? journey.priority
       : "medium";
@@ -336,6 +378,7 @@ Return ONLY valid JSON array, no other text.`;
       await supabase.from("journey_steps").insert(steps);
     }
 
+    existingFingerprints.add(fp);
     insertedJourneys.push({
       id: newJourney.id,
       name: journey.name,

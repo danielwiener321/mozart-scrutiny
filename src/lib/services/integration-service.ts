@@ -1,5 +1,58 @@
+import { createHash } from "crypto";
+
 const GITHUB_API = "https://api.github.com";
 const LINEAR_API = "https://api.linear.app/graphql";
+
+function contentHash(title: string, content: string): string {
+  return createHash("sha256").update(title + content).digest("hex");
+}
+
+async function deduplicateAndInsert(
+  supabase: any,
+  projectId: string,
+  source: string,
+  items: Array<Record<string, unknown>>
+): Promise<number> {
+  if (items.length === 0) return 0;
+
+  // Fetch existing knowledge items for this project+source to check hashes
+  const { data: existing } = await supabase
+    .from("knowledge_items")
+    .select("id, title, content")
+    .eq("project_id", projectId)
+    .eq("source", source);
+
+  const existingHashes = new Set<string>();
+  if (existing) {
+    for (const item of existing) {
+      existingHashes.add(contentHash(item.title || "", item.content || ""));
+    }
+  }
+
+  // Filter out items that already exist
+  const newItems = items.filter((item) => {
+    const hash = contentHash((item.title as string) || "", (item.content as string) || "");
+    return !existingHashes.has(hash);
+  });
+
+  if (newItems.length > 0) {
+    await supabase.from("knowledge_items").insert(newItems);
+  }
+
+  return newItems.length;
+}
+
+async function updateSyncTimestamp(
+  supabase: any,
+  projectId: string,
+  provider: string
+): Promise<void> {
+  await supabase
+    .from("integrations")
+    .update({ last_synced_at: new Date().toISOString() })
+    .eq("project_id", projectId)
+    .eq("provider", provider);
+}
 
 async function ghFetch(url: string, token: string) {
   const res = await fetch(url, {
@@ -137,17 +190,10 @@ export async function syncGitHub(params: {
     }
   }
 
-  // Clear existing and re-insert
-  await supabase
-    .from("knowledge_items")
-    .delete()
-    .eq("project_id", projectId)
-    .eq("source", "github");
+  // Deduplicate: only insert items with new content hashes
+  const inserted = await deduplicateAndInsert(supabase, projectId, "github", knowledgeItems);
 
-  if (knowledgeItems.length > 0) {
-    await supabase.from("knowledge_items").insert(knowledgeItems);
-  }
-
+  await updateSyncTimestamp(supabase, projectId, "github");
   await supabase
     .from("integrations")
     .update({
@@ -155,14 +201,14 @@ export async function syncGitHub(params: {
         ...(integration.config as Record<string, unknown>),
         last_sync_at: new Date().toISOString(),
         synced_repo: repo,
-        items_synced: knowledgeItems.length,
+        items_synced: inserted,
       },
     })
     .eq("project_id", projectId)
     .eq("provider", "github");
 
   return {
-    items: knowledgeItems.length,
+    items: inserted,
     breakdown: {
       docs: knowledgeItems.filter((i) => i.type === "documentation").length,
       prs: knowledgeItems.filter((i) => i.type === "pr").length,
@@ -322,16 +368,10 @@ export async function syncLinear(params: {
     });
   }
 
-  await supabase
-    .from("knowledge_items")
-    .delete()
-    .eq("project_id", projectId)
-    .eq("source", "linear");
+  // Deduplicate: only insert items with new content hashes
+  const inserted = await deduplicateAndInsert(supabase, projectId, "linear", knowledgeItems);
 
-  if (knowledgeItems.length > 0) {
-    await supabase.from("knowledge_items").insert(knowledgeItems);
-  }
-
+  await updateSyncTimestamp(supabase, projectId, "linear");
   await supabase
     .from("integrations")
     .update({
@@ -339,14 +379,14 @@ export async function syncLinear(params: {
         ...(integration.config as Record<string, unknown>),
         last_sync_at: new Date().toISOString(),
         synced_team: teamId || "all",
-        items_synced: knowledgeItems.length,
+        items_synced: inserted,
       },
     })
     .eq("project_id", projectId)
     .eq("provider", "linear");
 
   return {
-    items: knowledgeItems.length,
+    items: inserted,
     breakdown: { issues: issues.length, cycles: cycles.length, roadmaps: roadmaps.length },
   };
 }
@@ -447,16 +487,10 @@ export async function syncJira(params: {
     }
   );
 
-  await supabase
-    .from("knowledge_items")
-    .delete()
-    .eq("project_id", projectId)
-    .eq("source", "jira");
+  // Deduplicate: only insert items with new content hashes
+  const inserted = await deduplicateAndInsert(supabase, projectId, "jira", knowledgeItems);
 
-  if (knowledgeItems.length > 0) {
-    await supabase.from("knowledge_items").insert(knowledgeItems);
-  }
-
+  await updateSyncTimestamp(supabase, projectId, "jira");
   await supabase
     .from("integrations")
     .update({
@@ -464,11 +498,11 @@ export async function syncJira(params: {
         ...config,
         last_sync_at: new Date().toISOString(),
         synced_project: jiraProjectKey || "all",
-        items_synced: knowledgeItems.length,
+        items_synced: inserted,
       },
     })
     .eq("project_id", projectId)
     .eq("provider", "jira");
 
-  return { items: knowledgeItems.length, total: searchData.total };
+  return { items: inserted, total: searchData.total };
 }

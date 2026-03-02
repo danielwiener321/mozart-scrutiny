@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateApiKey, ApiAuthError } from "@/lib/auth/api-key";
 import { runAudit } from "@/lib/services/audit-service";
+import { runFullPipeline } from "@/lib/services/pipeline-service";
 
 export const maxDuration = 60;
 
@@ -11,23 +12,7 @@ export async function POST(request: NextRequest) {
     );
 
     const body = await request.json();
-    const { projectId, journeyIds } = body;
-
-    if (!projectId) {
-      return NextResponse.json({ error: "projectId is required" }, { status: 400 });
-    }
-
-    // Verify project ownership
-    const { data: project } = await supabase
-      .from("projects")
-      .select("id")
-      .eq("id", projectId)
-      .eq("user_id", userId)
-      .single();
-
-    if (!project) {
-      return NextResponse.json({ error: "Project not found" }, { status: 404 });
-    }
+    const { url, projectId, journeyIds } = body;
 
     // Get user's LLM key
     const { data: llmKeys } = await supabase
@@ -45,6 +30,49 @@ export async function POST(request: NextRequest) {
     }
 
     const llmKey = llmKeys[0];
+
+    // New simplified flow: just pass a URL
+    if (url) {
+      const result = await runFullPipeline({
+        url,
+        supabase,
+        provider: llmKey.provider,
+        apiKey: llmKey.api_key_encrypted,
+        userId,
+      });
+
+      return NextResponse.json(
+        {
+          auditId: result.auditId,
+          projectId: result.projectId,
+          status: "complete",
+          score: result.score,
+          findingsCount: result.findings.length,
+          findings: result.findings,
+        },
+        { status: 201 }
+      );
+    }
+
+    // Legacy flow: pass projectId + optional journeyIds
+    if (!projectId) {
+      return NextResponse.json(
+        { error: "Either 'url' or 'projectId' is required" },
+        { status: 400 }
+      );
+    }
+
+    // Verify project ownership
+    const { data: project } = await supabase
+      .from("projects")
+      .select("id")
+      .eq("id", projectId)
+      .eq("user_id", userId)
+      .single();
+
+    if (!project) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
 
     const result = await runAudit({
       projectId,

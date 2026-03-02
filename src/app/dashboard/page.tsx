@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
   Plus,
@@ -10,6 +11,10 @@ import {
   ArrowRight,
   FolderKanban,
   Settings,
+  Globe,
+  Loader2,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import { DashboardSkeleton } from "@/components/dashboard-skeleton";
 import { Skeleton } from "@/components/skeleton";
@@ -67,7 +72,107 @@ export default function DashboardHome() {
     { category: string; count: number; fullMark: number }[]
   >([]);
   const [loading, setLoading] = useState(true);
+  const [auditUrl, setAuditUrl] = useState("");
+  const [pipelineRunning, setPipelineRunning] = useState(false);
+  const [pipelineStage, setPipelineStage] = useState("");
+  const [pipelineDetail, setPipelineDetail] = useState("");
+  const [pipelineError, setPipelineError] = useState("");
+  const [pipelineResult, setPipelineResult] = useState<{
+    projectId: string;
+    auditId: string;
+    score: number;
+    findingsCount: number;
+  } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const router = useRouter();
   const supabase = createClient();
+
+  const runPipeline = useCallback(async () => {
+    let urlToAudit = auditUrl.trim();
+    if (!urlToAudit) return;
+
+    // Auto-add https:// if missing
+    if (!/^https?:\/\//i.test(urlToAudit)) {
+      urlToAudit = "https://" + urlToAudit;
+    }
+
+    try {
+      new URL(urlToAudit);
+    } catch {
+      setPipelineError("Please enter a valid URL");
+      return;
+    }
+
+    setPipelineRunning(true);
+    setPipelineStage("starting");
+    setPipelineDetail("Connecting...");
+    setPipelineError("");
+    setPipelineResult(null);
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    try {
+      const res = await fetch("/api/pipeline", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: urlToAudit }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.error || "Pipeline failed");
+      }
+
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No response stream");
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        let eventType = "";
+        for (const line of lines) {
+          if (line.startsWith("event: ")) {
+            eventType = line.slice(7);
+          } else if (line.startsWith("data: ")) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (eventType === "progress") {
+                setPipelineStage(data.stage || "");
+                setPipelineDetail(data.detail || "");
+              } else if (eventType === "complete") {
+                setPipelineResult(data);
+                setPipelineStage("complete");
+                setPipelineDetail(`Score: ${data.score}/100 with ${data.findingsCount} findings`);
+              } else if (eventType === "error") {
+                throw new Error(data.message || "Pipeline failed");
+              }
+            } catch (e) {
+              if (e instanceof SyntaxError) continue;
+              throw e;
+            }
+          }
+        }
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setPipelineError((err as Error).message);
+        setPipelineStage("");
+      }
+    } finally {
+      setPipelineRunning(false);
+      abortRef.current = null;
+    }
+  }, [auditUrl]);
 
   useEffect(() => {
     async function loadDashboard() {
@@ -204,6 +309,111 @@ export default function DashboardHome() {
         <p className="text-sm text-muted-foreground mt-1">
           Your UX audit overview
         </p>
+      </div>
+
+      {/* URL Input — One-Step Audit */}
+      <div className="rounded-xl border border-border bg-card p-6">
+        <div className="flex items-center gap-2 mb-3">
+          <Globe size={18} className="text-primary" />
+          <h2 className="text-sm font-semibold">Quick Audit</h2>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!pipelineRunning) runPipeline();
+          }}
+          className="flex gap-3"
+        >
+          <input
+            type="text"
+            value={auditUrl}
+            onChange={(e) => setAuditUrl(e.target.value)}
+            placeholder="Enter a URL to audit (e.g. https://example.com)"
+            disabled={pipelineRunning}
+            className="flex-1 rounded-lg border border-border bg-background px-4 py-2.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={pipelineRunning || !auditUrl.trim()}
+            className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 flex items-center gap-2 shrink-0"
+          >
+            {pipelineRunning ? (
+              <>
+                <Loader2 size={16} className="animate-spin" />
+                Running...
+              </>
+            ) : (
+              <>
+                <Search size={16} />
+                Audit
+              </>
+            )}
+          </button>
+        </form>
+
+        {/* Pipeline Progress */}
+        {pipelineStage && !pipelineError && (
+          <div className="mt-4">
+            <div className="flex items-center gap-3">
+              {pipelineStage === "complete" ? (
+                <CheckCircle2 size={16} className="text-green-500 shrink-0" />
+              ) : (
+                <Loader2 size={16} className="animate-spin text-primary shrink-0" />
+              )}
+              <div className="min-w-0">
+                <p className="text-sm font-medium capitalize">{pipelineStage}</p>
+                <p className="text-xs text-muted-foreground truncate">{pipelineDetail}</p>
+              </div>
+            </div>
+            {/* Stage progress bar */}
+            <div className="mt-3 flex gap-1">
+              {["setup", "crawling", "analyzing", "journeys", "auditing", "complete"].map((stage) => {
+                const stages = ["setup", "crawling", "analyzing", "journeys", "auditing", "complete"];
+                const currentIdx = stages.indexOf(pipelineStage);
+                const stageIdx = stages.indexOf(stage);
+                const isActive = stageIdx <= currentIdx;
+                return (
+                  <div
+                    key={stage}
+                    className={`h-1.5 flex-1 rounded-full transition-colors ${
+                      isActive ? "bg-primary" : "bg-muted"
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Pipeline Result */}
+        {pipelineResult && (
+          <div className="mt-4 flex items-center justify-between rounded-lg bg-green-500/10 px-4 py-3">
+            <div>
+              <p className="text-sm font-medium text-green-500">Audit Complete</p>
+              <p className="text-xs text-muted-foreground">
+                Score: {pipelineResult.score}/100 &middot; {pipelineResult.findingsCount} findings
+              </p>
+            </div>
+            <button
+              onClick={() =>
+                router.push(
+                  `/dashboard/projects/${pipelineResult.projectId}/audits/${pipelineResult.auditId}`
+                )
+              }
+              className="rounded-lg bg-green-500 px-4 py-2 text-sm font-medium text-white hover:bg-green-600"
+            >
+              View Results
+            </button>
+          </div>
+        )}
+
+        {/* Pipeline Error */}
+        {pipelineError && (
+          <div className="mt-4 flex items-center gap-2 rounded-lg bg-red-500/10 px-4 py-3">
+            <XCircle size={16} className="text-red-500 shrink-0" />
+            <p className="text-sm text-red-500">{pipelineError}</p>
+          </div>
+        )}
       </div>
 
       {/* Health Score + Stats */}
