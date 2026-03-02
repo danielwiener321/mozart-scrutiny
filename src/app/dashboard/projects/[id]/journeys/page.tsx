@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -12,6 +12,12 @@ import {
   Trash2,
   ChevronRight,
   Loader2,
+  Pencil,
+  Check,
+  X,
+  Sparkles,
+  Calendar,
+  User,
 } from "lucide-react";
 
 interface Journey {
@@ -42,6 +48,8 @@ export default function JourneysPage() {
     {}
   );
   const [loadingSteps, setLoadingSteps] = useState<string | null>(null);
+  const [editingJourneyId, setEditingJourneyId] = useState<string | null>(null);
+  const [editingStepId, setEditingStepId] = useState<string | null>(null);
   const supabase = createClient();
 
   useEffect(() => {
@@ -108,6 +116,39 @@ export default function JourneysPage() {
     toast.success("Journey deleted");
     setJourneys(journeys.filter((j) => j.id !== id));
     if (expandedId === id) setExpandedId(null);
+  }
+
+  async function saveJourney(id: string, updates: Partial<Pick<Journey, "name" | "persona" | "priority">>) {
+    const { error } = await supabase
+      .from("journeys")
+      .update(updates)
+      .eq("id", id);
+    if (error) {
+      toast.error("Failed to save journey");
+      return;
+    }
+    setJourneys((prev) =>
+      prev.map((j) => (j.id === id ? { ...j, ...updates } : j))
+    );
+    toast.success("Journey updated");
+  }
+
+  async function saveStep(stepId: string, journeyId: string, updates: Partial<Pick<JourneyStep, "action" | "expected_outcome">>) {
+    const { error } = await supabase
+      .from("journey_steps")
+      .update(updates)
+      .eq("id", stepId);
+    if (error) {
+      toast.error("Failed to save step");
+      return;
+    }
+    setStepsCache((prev) => ({
+      ...prev,
+      [journeyId]: (prev[journeyId] || []).map((s) =>
+        s.id === stepId ? { ...s, ...updates } : s
+      ),
+    }));
+    toast.success("Step updated");
   }
 
   const priorityColors: Record<string, string> = {
@@ -180,6 +221,7 @@ export default function JourneysPage() {
             const isExpanded = expandedId === journey.id;
             const steps = stepsCache[journey.id];
             const isLoadingSteps = loadingSteps === journey.id;
+            const isEditing = editingJourneyId === journey.id;
 
             return (
               <div
@@ -188,37 +230,75 @@ export default function JourneysPage() {
               >
                 <div
                   className="flex items-center justify-between p-4 cursor-pointer"
-                  onClick={() => toggleExpand(journey.id)}
+                  onClick={() => !isEditing && toggleExpand(journey.id)}
                 >
-                  <div className="flex items-center gap-4 min-w-0">
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
                     <div className="rounded-lg bg-primary/10 p-2 shrink-0">
                       <Route size={18} className="text-primary" />
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold truncate">
-                        {journey.name}
-                      </h3>
-                      <div className="flex items-center gap-2 mt-1">
-                        {journey.persona && (
-                          <span className="text-xs text-muted-foreground">
-                            {journey.persona}
-                          </span>
-                        )}
-                        <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                            priorityColors[journey.priority] ||
-                            priorityColors.medium
-                          }`}
-                        >
-                          {journey.priority}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {journey.step_count} steps
-                        </span>
-                      </div>
+                    <div className="min-w-0 flex-1">
+                      {isEditing ? (
+                        <JourneyEditor
+                          journey={journey}
+                          onSave={(updates) => {
+                            saveJourney(journey.id, updates);
+                            setEditingJourneyId(null);
+                          }}
+                          onCancel={() => setEditingJourneyId(null)}
+                        />
+                      ) : (
+                        <>
+                          <h3 className="text-sm font-semibold truncate">
+                            {journey.name}
+                          </h3>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            {journey.persona && (
+                              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <User size={10} />
+                                {journey.persona}
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                                priorityColors[journey.priority] ||
+                                priorityColors.medium
+                              }`}
+                            >
+                              {journey.priority}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              {journey.step_count} steps
+                            </span>
+                            {journey.auto_generated && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 text-purple-400 px-2 py-0.5 text-xs font-medium">
+                                <Sparkles size={10} />
+                                Auto
+                              </span>
+                            )}
+                            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                              <Calendar size={10} />
+                              {new Date(journey.created_at).toLocaleDateString()}
+                            </span>
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!isEditing && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingJourneyId(journey.id);
+                          setExpandedId(journey.id);
+                          fetchSteps(journey.id);
+                        }}
+                        className="rounded-lg p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                        title="Edit journey"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -257,12 +337,34 @@ export default function JourneysPage() {
                             <span className="shrink-0 w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-medium flex items-center justify-center mt-0.5">
                               {step.step_order}
                             </span>
-                            <div className="min-w-0">
-                              <p className="font-medium">{step.action}</p>
-                              {step.expected_outcome && (
-                                <p className="text-xs text-muted-foreground mt-0.5">
-                                  Expected: {step.expected_outcome}
-                                </p>
+                            <div className="min-w-0 flex-1">
+                              {editingStepId === step.id ? (
+                                <StepEditor
+                                  step={step}
+                                  onSave={(updates) => {
+                                    saveStep(step.id, journey.id, updates);
+                                    setEditingStepId(null);
+                                  }}
+                                  onCancel={() => setEditingStepId(null)}
+                                />
+                              ) : (
+                                <div
+                                  className="group cursor-pointer rounded-lg px-2 py-1 -mx-2 -my-1 hover:bg-muted/50 transition-colors"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingStepId(step.id);
+                                  }}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <p className="font-medium">{step.action}</p>
+                                    <Pencil size={12} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-1" />
+                                  </div>
+                                  {step.expected_outcome && (
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                      Expected: {step.expected_outcome}
+                                    </p>
+                                  )}
+                                </div>
                               )}
                             </div>
                           </li>
@@ -276,6 +378,154 @@ export default function JourneysPage() {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+function JourneyEditor({
+  journey,
+  onSave,
+  onCancel,
+}: {
+  journey: Journey;
+  onSave: (updates: Partial<Pick<Journey, "name" | "persona" | "priority">>) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(journey.name);
+  const [persona, setPersona] = useState(journey.persona || "");
+  const [priority, setPriority] = useState(journey.priority);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    nameRef.current?.focus();
+  }, []);
+
+  function handleSave() {
+    if (!name.trim()) return;
+    onSave({
+      name: name.trim(),
+      persona: persona.trim() || null,
+      priority,
+    });
+  }
+
+  return (
+    <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
+      <input
+        ref={nameRef}
+        type="text"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") handleSave();
+          if (e.key === "Escape") onCancel();
+        }}
+        className="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm font-semibold focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+        placeholder="Journey name"
+      />
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={persona}
+          onChange={(e) => setPersona(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleSave();
+            if (e.key === "Escape") onCancel();
+          }}
+          className="flex-1 rounded-lg border border-border bg-input px-3 py-1 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          placeholder="Persona (optional)"
+        />
+        <select
+          value={priority}
+          onChange={(e) => setPriority(e.target.value)}
+          className="rounded-lg border border-border bg-input px-2 py-1 text-xs focus:border-primary focus:outline-none"
+        >
+          <option value="critical">Critical</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+        <button
+          onClick={handleSave}
+          className="rounded-lg p-1.5 text-green-500 hover:bg-green-500/10 transition-colors"
+        >
+          <Check size={14} />
+        </button>
+        <button
+          onClick={onCancel}
+          className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <X size={14} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function StepEditor({
+  step,
+  onSave,
+  onCancel,
+}: {
+  step: JourneyStep;
+  onSave: (updates: Partial<Pick<JourneyStep, "action" | "expected_outcome">>) => void;
+  onCancel: () => void;
+}) {
+  const [action, setAction] = useState(step.action);
+  const [expectedOutcome, setExpectedOutcome] = useState(step.expected_outcome || "");
+  const actionRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    actionRef.current?.focus();
+  }, []);
+
+  function handleSave() {
+    if (!action.trim()) return;
+    onSave({
+      action: action.trim(),
+      expected_outcome: expectedOutcome.trim() || null,
+    });
+  }
+
+  return (
+    <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+      <input
+        ref={actionRef}
+        type="text"
+        value={action}
+        onChange={(e) => setAction(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") handleSave();
+          if (e.key === "Escape") onCancel();
+        }}
+        className="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm font-medium focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+        placeholder="Step action"
+      />
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={expectedOutcome}
+          onChange={(e) => setExpectedOutcome(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleSave();
+            if (e.key === "Escape") onCancel();
+          }}
+          className="flex-1 rounded-lg border border-border bg-input px-3 py-1 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          placeholder="Expected outcome (optional)"
+        />
+        <button
+          onClick={handleSave}
+          className="rounded-lg p-1.5 text-green-500 hover:bg-green-500/10 transition-colors"
+        >
+          <Check size={14} />
+        </button>
+        <button
+          onClick={onCancel}
+          className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <X size={14} />
+        </button>
+      </div>
     </div>
   );
 }

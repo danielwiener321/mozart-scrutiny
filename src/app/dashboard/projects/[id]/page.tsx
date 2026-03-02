@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -26,6 +26,7 @@ import {
   BookOpen,
   Settings as SettingsIcon,
   GitCompare,
+  Terminal,
 } from "lucide-react";
 import { Skeleton } from "@/components/skeleton";
 
@@ -626,6 +627,12 @@ export default function ProjectDetailPage() {
   );
 }
 
+interface AuditLogEntry {
+  message: string;
+  timestamp: Date;
+  type: "info" | "success" | "error";
+}
+
 function AuditsTab({ projectId }: { projectId: string }) {
   const [audits, setAudits] = useState<
     {
@@ -640,12 +647,18 @@ function AuditsTab({ projectId }: { projectId: string }) {
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState("");
+  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
+  const logEndRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const supabase = createClient();
 
   useEffect(() => {
     loadAudits();
   }, [projectId]);
+
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [auditLog]);
 
   async function loadAudits() {
     const { data } = await supabase
@@ -657,12 +670,18 @@ function AuditsTab({ projectId }: { projectId: string }) {
     setLoading(false);
   }
 
+  function addLog(message: string, type: AuditLogEntry["type"] = "info") {
+    setAuditLog((prev) => [...prev, { message, timestamp: new Date(), type }]);
+  }
+
   async function handleRunAudit() {
     setRunning(true);
     setRunError("");
+    setAuditLog([]);
+
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 59000); // 59s timeout (Vercel maxDuration is 60s)
+      const timeout = setTimeout(() => controller.abort(), 59000);
       const res = await fetch("/api/audits/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -670,15 +689,66 @@ function AuditsTab({ projectId }: { projectId: string }) {
         signal: controller.signal,
       });
       clearTimeout(timeout);
-      const data = await res.json();
-      if (res.ok) {
-        router.push(
-          `/dashboard/projects/${projectId}/audits/${data.auditId}`
-        );
-      } else {
-        toast.error(data.error || "Failed to run audit");
-        setRunError(data.error || "Failed to run audit");
+
+      // If not SSE (error response), handle as JSON
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("text/event-stream")) {
+        const data = await res.json();
+        if (!res.ok) {
+          toast.error(data.error || "Failed to run audit");
+          setRunError(data.error || "Failed to run audit");
+          setRunning(false);
+          return;
+        }
+      }
+
+      // Read the SSE stream
+      const reader = res.body?.getReader();
+      if (!reader) {
+        setRunError("Failed to read audit stream");
         setRunning(false);
+        return;
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        let currentEvent = "";
+        for (const line of lines) {
+          if (line.startsWith("event: ")) {
+            currentEvent = line.slice(7).trim();
+          } else if (line.startsWith("data: ")) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (currentEvent === "progress") {
+                addLog(data.message, "info");
+              } else if (currentEvent === "complete") {
+                addLog(data.message, "success");
+                toast.success(`Audit complete! Score: ${data.score}/100`);
+                await loadAudits();
+                // Navigate after a brief moment so user can see the final log
+                setTimeout(() => {
+                  router.push(`/dashboard/projects/${projectId}/audits/${data.auditId}`);
+                }, 1500);
+              } else if (currentEvent === "error") {
+                addLog(data.message, "error");
+                toast.error(data.message);
+                setRunError(data.message);
+              }
+            } catch {
+              // skip malformed JSON
+            }
+            currentEvent = "";
+          }
+        }
       }
     } catch (err) {
       let msg = "Failed to run audit. Please try again.";
@@ -687,10 +757,11 @@ function AuditsTab({ projectId }: { projectId: string }) {
       } else if (err instanceof Error) {
         msg = err.message;
       }
+      addLog(msg, "error");
       toast.error(msg);
       setRunError(msg);
-      setRunning(false);
     }
+    setRunning(false);
   }
 
   const statusIcons: Record<string, React.ReactNode> = {
@@ -754,7 +825,39 @@ function AuditsTab({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      {runError && (
+      {/* Streaming audit log */}
+      {auditLog.length > 0 && (
+        <div className="rounded-xl border border-border bg-zinc-950 overflow-hidden">
+          <div className="flex items-center gap-2 px-4 py-2 border-b border-border bg-zinc-900/50">
+            <Terminal size={14} className="text-muted-foreground" />
+            <span className="text-xs font-medium text-muted-foreground">Audit Log</span>
+            {running && <Loader2 size={12} className="animate-spin text-blue-400 ml-auto" />}
+          </div>
+          <div className="max-h-64 overflow-y-auto p-3 space-y-1 font-mono text-xs">
+            {auditLog.map((entry, i) => (
+              <div key={i} className="flex items-start gap-2">
+                <span className="text-zinc-600 shrink-0 tabular-nums">
+                  {entry.timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                </span>
+                <span
+                  className={
+                    entry.type === "error"
+                      ? "text-red-400"
+                      : entry.type === "success"
+                        ? "text-green-400"
+                        : "text-zinc-300"
+                  }
+                >
+                  {entry.message}
+                </span>
+              </div>
+            ))}
+            <div ref={logEndRef} />
+          </div>
+        </div>
+      )}
+
+      {runError && !running && (
         <div className="flex items-start gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3">
           <XCircle size={16} className="text-destructive shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">

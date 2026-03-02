@@ -17,6 +17,7 @@ import {
   Github,
   BarChart3,
   Ticket,
+  Download,
 } from "lucide-react";
 
 interface Finding {
@@ -31,6 +32,8 @@ interface Finding {
   screenshot_url: string | null;
   exported_to: unknown[] | null;
   created_at: string;
+  journey_id: string | null;
+  step_index: number | null;
 }
 
 interface Integration {
@@ -66,6 +69,8 @@ export default function FindingsPage() {
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [selectedFindings, setSelectedFindings] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState<string | null>(null);
+  const [journeyMap, setJourneyMap] = useState<Record<string, string>>({});
+  const [stepMap, setStepMap] = useState<Record<string, Record<number, string>>>({});
   const supabase = createClient();
 
   useEffect(() => {
@@ -93,6 +98,32 @@ export default function FindingsPage() {
           )
           .order("created_at", { ascending: false });
         setFindings(data || []);
+
+        // Build journey name map for CSV export
+        const journeyIds = [...new Set((data || []).map((f) => f.journey_id).filter(Boolean))];
+        if (journeyIds.length > 0) {
+          const { data: journeys } = await supabase
+            .from("journeys")
+            .select("id, name")
+            .in("id", journeyIds);
+          const jMap: Record<string, string> = {};
+          for (const j of journeys || []) {
+            jMap[j.id] = j.name;
+          }
+          setJourneyMap(jMap);
+
+          // Build step action map
+          const { data: steps } = await supabase
+            .from("journey_steps")
+            .select("journey_id, step_order, action")
+            .in("journey_id", journeyIds);
+          const sMap: Record<string, Record<number, string>> = {};
+          for (const s of steps || []) {
+            if (!sMap[s.journey_id]) sMap[s.journey_id] = {};
+            sMap[s.journey_id][s.step_order] = s.action;
+          }
+          setStepMap(sMap);
+        }
       }
 
       // Load integrations for export buttons
@@ -167,6 +198,46 @@ export default function FindingsPage() {
     setExporting(null);
   }
 
+  function exportCSV() {
+    const rows = filtered.map((f) => ({
+      severity: f.severity,
+      category: f.category,
+      title: f.title,
+      description: f.description || "",
+      page_url: f.page_url || "",
+      heuristic: f.heuristic || "",
+      recommendation: f.suggested_fix || "",
+      journey_name: f.journey_id ? journeyMap[f.journey_id] || "" : "",
+      step_action: f.journey_id && f.step_index != null
+        ? stepMap[f.journey_id]?.[f.step_index] || ""
+        : "",
+    }));
+
+    const headers = ["severity", "category", "title", "description", "page_url", "heuristic", "recommendation", "journey_name", "step_action"];
+    const csvContent = [
+      headers.join(","),
+      ...rows.map((row) =>
+        headers
+          .map((h) => {
+            const val = String(row[h as keyof typeof row]).replace(/"/g, '""');
+            return `"${val}"`;
+          })
+          .join(",")
+      ),
+    ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safeName = projectName.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase() || "project";
+    const date = new Date().toISOString().split("T")[0];
+    link.href = url;
+    link.download = `scrutiny-findings-${safeName}-${date}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${rows.length} findings to CSV`);
+  }
+
   const hasLinear = integrations.some((i) => i.provider === "linear");
   const hasJira = integrations.some((i) => i.provider === "jira");
 
@@ -232,8 +303,17 @@ export default function FindingsPage() {
           )}
         </div>
 
-        {/* Integration export buttons */}
+        {/* Export buttons */}
         <div className="sm:ml-auto flex items-center gap-2 flex-wrap">
+          {filtered.length > 0 && (
+            <button
+              onClick={exportCSV}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-accent"
+            >
+              <Download size={14} />
+              Export CSV
+            </button>
+          )}
           {hasLinear && (
             <button
               onClick={() => exportToIntegration("linear")}

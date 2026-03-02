@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   Search,
@@ -21,6 +22,10 @@ import {
   Info,
   ArrowRight,
   Route,
+  Trash2,
+  Pencil,
+  Check,
+  Calendar,
 } from "lucide-react";
 
 interface KnowledgeItem {
@@ -163,6 +168,36 @@ export default function KnowledgeGraphPage() {
       setExtractResult("Feature extraction failed. Check your API key in Settings.");
     }
     setExtracting(false);
+  }
+
+  async function handleDeleteItem(id: string) {
+    if (!confirm("Delete this knowledge item?")) return;
+    const { error } = await supabase.from("knowledge_items").delete().eq("id", id);
+    if (error) {
+      toast.error("Failed to delete item");
+      return;
+    }
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    if (selectedNode?.id === id) setSelectedNode(null);
+    toast.success("Knowledge item deleted");
+  }
+
+  async function handleUpdateItem(id: string, updates: { title?: string; content?: string }) {
+    const { error } = await supabase
+      .from("knowledge_items")
+      .update(updates)
+      .eq("id", id);
+    if (error) {
+      toast.error("Failed to update item");
+      return;
+    }
+    setItems((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, ...updates } : i))
+    );
+    if (selectedNode?.id === id) {
+      setSelectedNode((prev) => (prev ? { ...prev, ...updates } : prev));
+    }
+    toast.success("Knowledge item updated");
   }
 
   function clearFilters() {
@@ -431,81 +466,17 @@ export default function KnowledgeGraphPage() {
           selectedNode={selectedNode}
         />
       ) : (
-        <KnowledgeList items={items} />
+        <KnowledgeList items={items} onDelete={handleDeleteItem} onUpdate={handleUpdateItem} />
       )}
 
       {/* Selected Node Detail */}
       {selectedNode && (
-        <div className="fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 w-full sm:w-96 bg-card border-l border-border shadow-xl z-50 overflow-y-auto">
-          <div className="p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-sm font-semibold">Item Details</h3>
-              <button
-                onClick={() => setSelectedNode(null)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <p className="text-xs text-muted-foreground uppercase mb-1">Title</p>
-                <p className="text-sm font-medium">
-                  {selectedNode.title || "Untitled"}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <span
-                  className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-                  style={{
-                    backgroundColor: `${TYPE_COLORS[selectedNode.type] || TYPE_COLORS.other}20`,
-                    color: TYPE_COLORS[selectedNode.type] || TYPE_COLORS.other,
-                  }}
-                >
-                  {selectedNode.type}
-                </span>
-                <span
-                  className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-                  style={{
-                    backgroundColor: `${SOURCE_COLORS[selectedNode.source] || "#6b7280"}20`,
-                    color: SOURCE_COLORS[selectedNode.source] || "#6b7280",
-                  }}
-                >
-                  {selectedNode.source}
-                </span>
-              </div>
-              {selectedNode.url && (
-                <div>
-                  <p className="text-xs text-muted-foreground uppercase mb-1">URL</p>
-                  <a
-                    href={selectedNode.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sm text-primary hover:underline break-all"
-                  >
-                    {selectedNode.url}
-                  </a>
-                </div>
-              )}
-              {selectedNode.content && (
-                <div>
-                  <p className="text-xs text-muted-foreground uppercase mb-1">
-                    Content
-                  </p>
-                  <ContentPreview content={selectedNode.content} />
-                </div>
-              )}
-              <div>
-                <p className="text-xs text-muted-foreground uppercase mb-1">
-                  Created
-                </p>
-                <p className="text-sm">
-                  {new Date(selectedNode.created_at).toLocaleString()}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        <SelectedNodePanel
+          node={selectedNode}
+          onClose={() => setSelectedNode(null)}
+          onDelete={handleDeleteItem}
+          onUpdate={handleUpdateItem}
+        />
       )}
     </div>
   );
@@ -821,63 +792,334 @@ function buildGraph(
   return { nodes, edges };
 }
 
-function KnowledgeList({ items }: { items: KnowledgeItem[] }) {
+function KnowledgeList({
+  items,
+  onDelete,
+  onUpdate,
+}: {
+  items: KnowledgeItem[];
+  onDelete: (id: string) => void;
+  onUpdate: (id: string, updates: { title?: string; content?: string }) => void;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
+
+  function startEdit(item: KnowledgeItem) {
+    setEditingId(item.id);
+    setEditTitle(item.title || "");
+    // For JSON content (crawled pages), show raw JSON; for text content, show as-is
+    setEditContent(item.content || "");
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditTitle("");
+    setEditContent("");
+  }
+
+  function saveEdit(id: string) {
+    onUpdate(id, {
+      title: editTitle.trim() || null as unknown as string,
+      content: editContent.trim() || null as unknown as string,
+    });
+    setEditingId(null);
+  }
+
   return (
     <div className="space-y-2">
       {items.map((item) => {
         const IconComponent = TYPE_ICONS[item.type] || FileText;
         const color = TYPE_COLORS[item.type] || TYPE_COLORS.other;
+        const isEditing = editingId === item.id;
+
+        // Get content preview
+        let contentPreview = "";
+        if (item.content) {
+          try {
+            const parsed = JSON.parse(item.content);
+            if (parsed.headings?.length) {
+              contentPreview = parsed.headings.slice(0, 3).join(" | ");
+            }
+          } catch {
+            contentPreview = item.content.substring(0, 120);
+          }
+        }
 
         return (
           <div
             key={item.id}
-            className="flex items-center justify-between rounded-lg border border-border bg-card px-4 py-3"
+            className="rounded-lg border border-border bg-card px-4 py-3"
           >
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <div
-                className="rounded-lg p-2 shrink-0"
-                style={{ backgroundColor: `${color}15` }}
-              >
-                <IconComponent size={16} style={{ color }} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-medium truncate">
-                  {item.title || item.url || "Untitled"}
-                </p>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span
-                    className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: `${color}20`,
-                      color,
-                    }}
+            {isEditing ? (
+              <div className="space-y-2">
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") saveEdit(item.id);
+                    if (e.key === "Escape") cancelEdit();
+                  }}
+                  className="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm font-medium focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  placeholder="Title"
+                  autoFocus
+                />
+                <textarea
+                  value={editContent}
+                  onChange={(e) => setEditContent(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") cancelEdit();
+                  }}
+                  rows={4}
+                  className="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-xs font-mono focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary resize-y"
+                  placeholder="Content / notes"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => saveEdit(item.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
                   >
-                    {item.type}
-                  </span>
-                  <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                    {item.source}
-                  </span>
-                  {item.content && !item.content.startsWith("{") && (
-                    <span className="text-xs text-muted-foreground truncate max-w-[300px]">
-                      {item.content.substring(0, 100)}
-                    </span>
-                  )}
+                    <Check size={12} />
+                    Save
+                  </button>
+                  <button
+                    onClick={cancelEdit}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </button>
                 </div>
               </div>
-            </div>
-            {item.url && (
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ml-3 text-xs text-primary hover:underline shrink-0"
-              >
-                Visit
-              </a>
+            ) : (
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className="rounded-lg p-2 shrink-0"
+                    style={{ backgroundColor: `${color}15` }}
+                  >
+                    <IconComponent size={16} style={{ color }} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium truncate">
+                      {item.title || item.url || "Untitled"}
+                    </p>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <span
+                        className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                        style={{
+                          backgroundColor: `${color}20`,
+                          color,
+                        }}
+                      >
+                        {item.type}
+                      </span>
+                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                        {item.source}
+                      </span>
+                      {item.url && (
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-primary hover:underline truncate max-w-[200px]"
+                        >
+                          {item.url}
+                        </a>
+                      )}
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <Calendar size={10} />
+                        {new Date(item.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
+                    {contentPreview && (
+                      <p className="text-xs text-muted-foreground mt-1 truncate">
+                        {contentPreview}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 ml-3 shrink-0">
+                  <button
+                    onClick={() => startEdit(item)}
+                    className="rounded-lg p-2 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
+                    title="Edit"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    onClick={() => onDelete(item.id)}
+                    className="rounded-lg p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    title="Delete"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function SelectedNodePanel({
+  node,
+  onClose,
+  onDelete,
+  onUpdate,
+}: {
+  node: KnowledgeItem;
+  onClose: () => void;
+  onDelete: (id: string) => void;
+  onUpdate: (id: string, updates: { title?: string; content?: string }) => void;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(node.title || "");
+  const [editContent, setEditContent] = useState(node.content || "");
+
+  // Reset form when node changes
+  useEffect(() => {
+    setEditTitle(node.title || "");
+    setEditContent(node.content || "");
+    setIsEditing(false);
+  }, [node.id]);
+
+  function handleSave() {
+    onUpdate(node.id, {
+      title: editTitle.trim() || null as unknown as string,
+      content: editContent.trim() || null as unknown as string,
+    });
+    setIsEditing(false);
+  }
+
+  return (
+    <div className="fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 w-full sm:w-96 bg-card border-l border-border shadow-xl z-50 overflow-y-auto">
+      <div className="p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold">Item Details</h3>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setIsEditing(!isEditing)}
+              className="text-muted-foreground hover:text-primary p-1 rounded transition-colors"
+              title="Edit"
+            >
+              <Pencil size={14} />
+            </button>
+            <button
+              onClick={() => { onDelete(node.id); onClose(); }}
+              className="text-muted-foreground hover:text-destructive p-1 rounded transition-colors"
+              title="Delete"
+            >
+              <Trash2 size={14} />
+            </button>
+            <button
+              onClick={onClose}
+              className="text-muted-foreground hover:text-foreground p-1 rounded transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div>
+            <p className="text-xs text-muted-foreground uppercase mb-1">Title</p>
+            {isEditing ? (
+              <input
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-sm font-medium focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                autoFocus
+              />
+            ) : (
+              <p className="text-sm font-medium">
+                {node.title || "Untitled"}
+              </p>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <span
+              className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+              style={{
+                backgroundColor: `${TYPE_COLORS[node.type] || TYPE_COLORS.other}20`,
+                color: TYPE_COLORS[node.type] || TYPE_COLORS.other,
+              }}
+            >
+              {node.type}
+            </span>
+            <span
+              className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+              style={{
+                backgroundColor: `${SOURCE_COLORS[node.source] || "#6b7280"}20`,
+                color: SOURCE_COLORS[node.source] || "#6b7280",
+              }}
+            >
+              {node.source}
+            </span>
+          </div>
+          {node.url && (
+            <div>
+              <p className="text-xs text-muted-foreground uppercase mb-1">URL</p>
+              <a
+                href={node.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm text-primary hover:underline break-all"
+              >
+                {node.url}
+              </a>
+            </div>
+          )}
+          {(node.content || isEditing) && (
+            <div>
+              <p className="text-xs text-muted-foreground uppercase mb-1">
+                Content
+              </p>
+              {isEditing ? (
+                <textarea
+                  value={editContent}
+                  onChange={(e) => setEditContent(e.target.value)}
+                  rows={8}
+                  className="w-full rounded-lg border border-border bg-input px-3 py-1.5 text-xs font-mono focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary resize-y"
+                />
+              ) : (
+                <ContentPreview content={node.content!} />
+              )}
+            </div>
+          )}
+          <div>
+            <p className="text-xs text-muted-foreground uppercase mb-1">
+              Created
+            </p>
+            <p className="text-sm">
+              {new Date(node.created_at).toLocaleString()}
+            </p>
+          </div>
+          {isEditing && (
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                onClick={handleSave}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <Check size={12} />
+                Save
+              </button>
+              <button
+                onClick={() => {
+                  setIsEditing(false);
+                  setEditTitle(node.title || "");
+                  setEditContent(node.content || "");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

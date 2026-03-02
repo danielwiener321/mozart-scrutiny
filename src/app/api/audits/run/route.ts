@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { callLLM } from "@/lib/llm";
 
@@ -260,7 +260,10 @@ export async function POST(request: NextRequest) {
 
   if (!user) {
     console.log(`[scrutiny] POST /api/audits/run — unauthorized (no user)`);
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return new Response(
+      JSON.stringify({ error: "Unauthorized" }),
+      { status: 401, headers: { "Content-Type": "application/json" } }
+    );
   }
 
   console.log(`[scrutiny] POST /api/audits/run — user=${user.id}`);
@@ -268,9 +271,9 @@ export async function POST(request: NextRequest) {
   const { projectId, journeyIds } = body;
 
   if (!projectId) {
-    return NextResponse.json(
-      { error: "projectId is required" },
-      { status: 400 }
+    return new Response(
+      JSON.stringify({ error: "projectId is required" }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
     );
   }
 
@@ -283,20 +286,20 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (!project) {
-    return NextResponse.json({ error: "Project not found" }, { status: 404 });
-  }
-
-  if (!project.url) {
-    return NextResponse.json(
-      {
-        error:
-          "Project has no URL configured. Set a URL in project settings before running an audit.",
-      },
-      { status: 400 }
+    return new Response(
+      JSON.stringify({ error: "Project not found" }),
+      { status: 404, headers: { "Content-Type": "application/json" } }
     );
   }
 
-  // Get user's LLM key (prefer validated keys, fall back to unvalidated)
+  if (!project.url) {
+    return new Response(
+      JSON.stringify({ error: "Project has no URL configured. Set a URL in project settings before running an audit." }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    );
+  }
+
+  // Get user's LLM key
   const { data: llmKeys } = await supabase
     .from("llm_keys")
     .select("provider, api_key_encrypted, is_valid")
@@ -305,24 +308,15 @@ export async function POST(request: NextRequest) {
     .limit(1);
 
   if (!llmKeys || llmKeys.length === 0) {
-    console.log(
-      `[scrutiny] POST /api/audits/run — no LLM key found for user=${user.id}`
-    );
-    return NextResponse.json(
-      {
-        error:
-          "No LLM API key found. Add your OpenAI, Anthropic, or Google API key in Settings to run audits.",
-      },
-      { status: 400 }
+    return new Response(
+      JSON.stringify({ error: "No LLM API key found. Add your OpenAI, Anthropic, or Google API key in Settings to run audits." }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
     );
   }
 
   const llmKey = llmKeys[0];
-  console.log(
-    `[scrutiny] POST /api/audits/run — using LLM provider=${llmKey.provider}`
-  );
 
-  // Fetch knowledge items for this project
+  // Fetch knowledge items
   const { data: knowledgeItems } = await supabase
     .from("knowledge_items")
     .select("id, title, content, type, source, url, metadata")
@@ -331,16 +325,13 @@ export async function POST(request: NextRequest) {
     .limit(200);
 
   if (!knowledgeItems || knowledgeItems.length === 0) {
-    return NextResponse.json(
-      {
-        error:
-          "No knowledge data found. Crawl your website first to build the knowledge graph, then run the audit.",
-      },
-      { status: 400 }
+    return new Response(
+      JSON.stringify({ error: "No knowledge data found. Crawl your website first to build the knowledge graph, then run the audit." }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
     );
   }
 
-  // Fetch journeys (optionally filtered by journeyIds)
+  // Fetch journeys
   let journeyQuery = supabase
     .from("journeys")
     .select("id, name, persona, priority")
@@ -354,12 +345,9 @@ export async function POST(request: NextRequest) {
   const { data: journeys } = await journeyQuery;
 
   if (!journeys || journeys.length === 0) {
-    return NextResponse.json(
-      {
-        error:
-          "No user journeys found. Generate journeys from the project overview first, then run the audit.",
-      },
-      { status: 400 }
+    return new Response(
+      JSON.stringify({ error: "No user journeys found. Generate journeys from the project overview first, then run the audit." }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
     );
   }
 
@@ -382,187 +370,225 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (auditError || !audit) {
-    console.log(
-      `[scrutiny] POST /api/audits/run — Supabase error creating audit: ${auditError?.message}`
-    );
-    return NextResponse.json(
-      {
-        error:
-          "Failed to create audit record. Please try again or check your connection.",
-      },
-      { status: 500 }
+    return new Response(
+      JSON.stringify({ error: "Failed to create audit record. Please try again or check your connection." }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
     );
   }
-  console.log(
-    `[scrutiny] POST /api/audits/run — audit created id=${audit.id}`
-  );
 
-  try {
-    const allFindings: Array<{
-      audit_id: string;
-      journey_id: string;
-      step_index: number;
-      severity: string;
-      category: string;
-      title: string;
-      description: string;
-      page_url: string | null;
-      screenshot_url: string | null;
-      suggested_fix: string;
-      heuristic: string;
-    }> = [];
+  console.log(`[scrutiny] POST /api/audits/run — audit created id=${audit.id}, streaming response`);
 
-    // Build site overview once (shared across all evaluations)
-    const siteOverview = buildSiteOverview(knowledgeItems as KnowledgeItem[]);
+  // Stream progress back to the client via SSE
+  const stream = new ReadableStream({
+    async start(controller) {
+      const encoder = new TextEncoder();
+      function send(event: string, data: Record<string, unknown>) {
+        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      }
 
-    // Cap journeys per run to avoid Vercel timeout (max 2 — prioritize critical/high)
-    // 3 journeys × ~3 LLM steps each was hitting 55s client timeout on slow AI responses
-    const priorityOrder: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
-    const cappedJourneys = [...journeys]
-      .sort((a, b) => (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2))
-      .slice(0, 2);
+      try {
+        send("progress", { message: "Starting audit...", phase: "init" });
 
-    // Process journeys in parallel (steps within each journey stay sequential)
-    const journeyResults = await Promise.all(
-      cappedJourneys.map(async (journey) => {
-        const findings: typeof allFindings = [];
-        const { data: steps } = await supabase
-          .from("journey_steps")
-          .select("id, step_order, action, expected_outcome")
-          .eq("journey_id", journey.id)
-          .order("step_order");
+        const allFindings: Array<{
+          audit_id: string;
+          journey_id: string;
+          step_index: number;
+          severity: string;
+          category: string;
+          title: string;
+          description: string;
+          page_url: string | null;
+          screenshot_url: string | null;
+          suggested_fix: string;
+          heuristic: string;
+        }> = [];
 
-        if (!steps || steps.length === 0) return findings;
+        const siteOverview = buildSiteOverview(knowledgeItems as KnowledgeItem[]);
 
-        for (const step of steps) {
-          const urlFromAction = extractUrlFromAction(step.action, project.url);
-          const pageContext = buildPageContext(
-            knowledgeItems as KnowledgeItem[],
-            urlFromAction,
-            project.url
-          );
+        // Cap journeys per run to avoid Vercel timeout
+        const priorityOrder: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+        const cappedJourneys = [...journeys]
+          .sort((a, b) => (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2))
+          .slice(0, 2);
 
-          const stepFindings = await evaluateStepWithKnowledge(
-            llmKey.api_key_encrypted,
-            llmKey.provider,
-            step.action,
-            step.expected_outcome || "",
-            journey.name,
-            journey.persona || "General user",
-            pageContext,
-            siteOverview
-          );
+        send("progress", {
+          message: `Analyzing ${cappedJourneys.length} of ${journeys.length} journeys...`,
+          phase: "journeys",
+          total: cappedJourneys.length,
+        });
 
-          for (const finding of stepFindings) {
-            findings.push({
-              audit_id: audit.id,
-              journey_id: journey.id,
-              step_index: step.step_order,
-              severity: finding.severity,
-              category: finding.category,
-              title: finding.title,
-              description: finding.description,
-              page_url: urlFromAction || project.url,
-              screenshot_url: null,
-              suggested_fix: finding.suggested_fix,
-              heuristic: finding.heuristic,
+        for (let ji = 0; ji < cappedJourneys.length; ji++) {
+          const journey = cappedJourneys[ji];
+
+          send("progress", {
+            message: `Analyzing journey: ${journey.name}...`,
+            phase: "journey",
+            journeyIndex: ji + 1,
+            journeyTotal: cappedJourneys.length,
+            journeyName: journey.name,
+          });
+
+          const { data: steps } = await supabase
+            .from("journey_steps")
+            .select("id, step_order, action, expected_outcome")
+            .eq("journey_id", journey.id)
+            .order("step_order");
+
+          if (!steps || steps.length === 0) {
+            send("progress", {
+              message: `No steps found for journey: ${journey.name}, skipping...`,
+              phase: "journey_skip",
             });
+            continue;
+          }
+
+          for (let si = 0; si < steps.length; si++) {
+            const step = steps[si];
+
+            send("progress", {
+              message: `Evaluating step ${si + 1}/${steps.length}: ${step.action.substring(0, 60)}...`,
+              phase: "step",
+              journeyName: journey.name,
+              stepIndex: si + 1,
+              stepTotal: steps.length,
+              stepAction: step.action,
+            });
+
+            const urlFromAction = extractUrlFromAction(step.action, project.url);
+            const pageContext = buildPageContext(
+              knowledgeItems as KnowledgeItem[],
+              urlFromAction,
+              project.url
+            );
+
+            const stepFindings = await evaluateStepWithKnowledge(
+              llmKey.api_key_encrypted,
+              llmKey.provider,
+              step.action,
+              step.expected_outcome || "",
+              journey.name,
+              journey.persona || "General user",
+              pageContext,
+              siteOverview
+            );
+
+            if (stepFindings.length > 0) {
+              send("progress", {
+                message: `Found ${stepFindings.length} issue${stepFindings.length !== 1 ? "s" : ""}`,
+                phase: "findings",
+                count: stepFindings.length,
+              });
+            }
+
+            for (const finding of stepFindings) {
+              allFindings.push({
+                audit_id: audit.id,
+                journey_id: journey.id,
+                step_index: step.step_order,
+                severity: finding.severity,
+                category: finding.category,
+                title: finding.title,
+                description: finding.description,
+                page_url: urlFromAction || project.url,
+                screenshot_url: null,
+                suggested_fix: finding.suggested_fix,
+                heuristic: finding.heuristic,
+              });
+            }
           }
         }
-        return findings;
-      })
-    );
 
-    // Flatten all findings
-    for (const jFindings of journeyResults) {
-      allFindings.push(...jFindings);
-    }
+        send("progress", { message: "Generating summary...", phase: "summary" });
 
-    // Insert all findings
-    if (allFindings.length > 0) {
-      const { error: findingsError } = await supabase
-        .from("findings")
-        .insert(allFindings);
+        // Insert all findings
+        if (allFindings.length > 0) {
+          const { error: findingsError } = await supabase
+            .from("findings")
+            .insert(allFindings);
 
-      if (findingsError) {
-        throw new Error("Failed to save findings: " + findingsError.message);
-      }
-    }
+          if (findingsError) {
+            throw new Error("Failed to save findings: " + findingsError.message);
+          }
+        }
 
-    // Calculate score based on finding density (not raw deductions that easily hit 0)
-    // Formula: start at 100, apply diminishing penalty based on severity counts
-    const counts: Record<string, number> = { critical: 0, major: 0, minor: 0, cosmetic: 0 };
-    for (const f of allFindings) {
-      counts[f.severity] = (counts[f.severity] || 0) + 1;
-    }
-    // Each severity has a "weight" — penalty is capped so score can't go below 5
-    // This gives a realistic score range even when many findings are found
-    const criticalPenalty = Math.min(counts.critical * 8, 40);
-    const majorPenalty = Math.min(counts.major * 3, 25);
-    const minorPenalty = Math.min(counts.minor * 1, 15);
-    const cosmeticPenalty = Math.min(counts.cosmetic * 0.5, 5);
-    let score = Math.round(100 - criticalPenalty - majorPenalty - minorPenalty - cosmeticPenalty);
-    score = Math.max(5, Math.min(100, score));
+        // Calculate score
+        const counts: Record<string, number> = { critical: 0, major: 0, minor: 0, cosmetic: 0 };
+        for (const f of allFindings) {
+          counts[f.severity] = (counts[f.severity] || 0) + 1;
+        }
+        const criticalPenalty = Math.min(counts.critical * 8, 40);
+        const majorPenalty = Math.min(counts.major * 3, 25);
+        const minorPenalty = Math.min(counts.minor * 1, 15);
+        const cosmeticPenalty = Math.min(counts.cosmetic * 0.5, 5);
+        let score = Math.round(100 - criticalPenalty - majorPenalty - minorPenalty - cosmeticPenalty);
+        score = Math.max(5, Math.min(100, score));
 
-    // Summarize findings
-    const severityCounts: Record<string, number> = {};
-    for (const f of allFindings) {
-      severityCounts[f.severity] = (severityCounts[f.severity] || 0) + 1;
-    }
+        const severityCounts: Record<string, number> = {};
+        for (const f of allFindings) {
+          severityCounts[f.severity] = (severityCounts[f.severity] || 0) + 1;
+        }
 
-    const journeysWithFindings = cappedJourneys.filter(j => {
-    // Count journeys that had at least one finding
-    return allFindings.some(f => f.journey_id === j.id);
-  }).length;
-  const summary = `Audit completed using knowledge-based AI analysis. Found ${allFindings.length} issues across ${journeysWithFindings} of ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
+        const journeysWithFindings = cappedJourneys.filter((j) =>
+          allFindings.some((f) => f.journey_id === j.id)
+        ).length;
+        const summary = `Audit completed using knowledge-based AI analysis. Found ${allFindings.length} issues across ${journeysWithFindings} of ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
 
-    // Update audit as completed
-    await supabase
-      .from("audits")
-      .update({
-        status: "completed",
-        score,
-        summary,
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", audit.id);
+        await supabase
+          .from("audits")
+          .update({
+            status: "completed",
+            score,
+            summary,
+            completed_at: new Date().toISOString(),
+          })
+          .eq("id", audit.id);
 
-    console.log(
-      `[scrutiny] POST /api/audits/run — completed audit=${audit.id} score=${score} findings=${allFindings.length}`
-    );
-    return NextResponse.json({
-      auditId: audit.id,
-      score,
-      findingsCount: allFindings.length,
-      summary,
-    });
-  } catch (err) {
-    console.log(
-      `[scrutiny] POST /api/audits/run — error: ${err instanceof Error ? err.message : err}`
-    );
+        console.log(
+          `[scrutiny] POST /api/audits/run — completed audit=${audit.id} score=${score} findings=${allFindings.length}`
+        );
 
-    // Mark audit as failed
-    await supabase
-      .from("audits")
-      .update({
-        status: "failed",
-        summary:
-          err instanceof Error
+        send("complete", {
+          message: "Audit complete!",
+          auditId: audit.id,
+          score,
+          findingsCount: allFindings.length,
+          summary,
+        });
+      } catch (err) {
+        console.log(
+          `[scrutiny] POST /api/audits/run — error: ${err instanceof Error ? err.message : err}`
+        );
+
+        await supabase
+          .from("audits")
+          .update({
+            status: "failed",
+            summary:
+              err instanceof Error
+                ? err.message
+                : "Audit failed unexpectedly. Please check your API key and try again.",
+            completed_at: new Date().toISOString(),
+          })
+          .eq("id", audit.id);
+
+        send("error", {
+          message: err instanceof Error
             ? err.message
             : "Audit failed unexpectedly. Please check your API key and try again.",
-        completed_at: new Date().toISOString(),
-      })
-      .eq("id", audit.id);
+        });
+      } finally {
+        controller.close();
+      }
+    },
+  });
 
-    return NextResponse.json(
-      {
-        error: err instanceof Error
-          ? err.message
-          : "Audit failed unexpectedly. Please check your API key and try again.",
-      },
-      { status: 500 }
-    );
-  }
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    },
+  });
 }
 
 /**
