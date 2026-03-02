@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { getProject, deleteProject } from "@/lib/services/project-service";
 
 export async function GET(
   request: NextRequest,
@@ -16,41 +17,24 @@ export async function GET(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { data: project, error } = await supabase
+  // Verify ownership via RLS (user_id filter on supabase client)
+  const { data: project } = await supabase
     .from("projects")
-    .select("*")
+    .select("id")
     .eq("id", id)
     .eq("user_id", user.id)
     .single();
 
-  if (error || !project) {
+  if (!project) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
 
-  // Fetch counts for related entities
-  const [journeysRes, auditsRes, knowledgeRes] = await Promise.all([
-    supabase
-      .from("journeys")
-      .select("id", { count: "exact", head: true })
-      .eq("project_id", id),
-    supabase
-      .from("audits")
-      .select("id", { count: "exact", head: true })
-      .eq("project_id", id),
-    supabase
-      .from("knowledge_items")
-      .select("id", { count: "exact", head: true })
-      .eq("project_id", id),
-  ]);
-
-  return NextResponse.json({
-    ...project,
-    _counts: {
-      journeys: journeysRes.count || 0,
-      audits: auditsRes.count || 0,
-      knowledgeItems: knowledgeRes.count || 0,
-    },
-  });
+  try {
+    const data = await getProject({ projectId: id, supabase });
+    return NextResponse.json(data);
+  } catch {
+    return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  }
 }
 
 export async function PATCH(
@@ -131,41 +115,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  // Delete in order: findings -> audits -> journey_steps -> journeys -> knowledge_items -> crawl_jobs -> integrations -> project
-  const { data: audits } = await supabase
-    .from("audits")
-    .select("id")
-    .eq("project_id", id);
-  if (audits && audits.length > 0) {
-    await supabase
-      .from("findings")
-      .delete()
-      .in("audit_id", audits.map((a) => a.id));
+  try {
+    await deleteProject({ projectId: id, supabase });
+    console.log(`[scrutiny] DELETE /api/projects/${id} — success`);
+    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.log(`[scrutiny] DELETE /api/projects/${id} — error: ${err instanceof Error ? err.message : err}`);
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Delete failed" }, { status: 500 });
   }
-  await supabase.from("audits").delete().eq("project_id", id);
-
-  const { data: journeys } = await supabase
-    .from("journeys")
-    .select("id")
-    .eq("project_id", id);
-  if (journeys && journeys.length > 0) {
-    await supabase
-      .from("journey_steps")
-      .delete()
-      .in("journey_id", journeys.map((j) => j.id));
-  }
-  await supabase.from("journeys").delete().eq("project_id", id);
-  await supabase.from("knowledge_items").delete().eq("project_id", id);
-  await supabase.from("crawl_jobs").delete().eq("project_id", id);
-  await supabase.from("integrations").delete().eq("project_id", id);
-
-  const { error } = await supabase.from("projects").delete().eq("id", id);
-
-  if (error) {
-    console.log(`[scrutiny] DELETE /api/projects/${id} — Supabase error: ${error.message}`);
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  console.log(`[scrutiny] DELETE /api/projects/${id} — success`);
-  return NextResponse.json({ success: true });
 }
