@@ -158,8 +158,14 @@ export default function ProjectDetailPage() {
       });
       const data = await res.json();
       if (res.ok) {
-        toast.success(`Crawled ${data.pagesProcessed} pages successfully`);
-        setCrawlResult(`Crawled ${data.pagesProcessed} pages successfully.`);
+        const pagesProcessed = data.pagesProcessed ?? 0;
+        if (pagesProcessed === 0) {
+          toast.warning("Crawl finished but 0 pages were found. The site may be blocking crawlers or the URL may be inaccessible.");
+          setCrawlResult(`Error: 0 pages crawled — the site may be blocking crawlers or the URL may be inaccessible.`);
+        } else {
+          toast.success(`Crawled ${pagesProcessed} pages successfully`);
+          setCrawlResult(`Crawled ${pagesProcessed} pages successfully.`);
+        }
         // Refresh counts
         const { count } = await supabase
           .from("knowledge_items")
@@ -172,6 +178,16 @@ export default function ProjectDetailPage() {
           .eq("project_id", projectId)
           .eq("type", "page");
         setPagesCrawledCount(pc || 0);
+        // Re-fetch crawl job to update status display
+        const { data: crawlJobs } = await supabase
+          .from("crawl_jobs")
+          .select("*")
+          .eq("project_id", projectId)
+          .order("created_at", { ascending: false })
+          .limit(1);
+        if (crawlJobs && crawlJobs.length > 0) {
+          setLatestCrawl(crawlJobs[0]);
+        }
       } else {
         toast.error(data.error || "Crawl failed");
         setCrawlResult(`Error: ${data.error}`);
@@ -443,9 +459,14 @@ export default function ProjectDetailPage() {
                   {crawling ? "Crawling..." : "Crawl Website"}
                 </button>
                 {crawlResult && (
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {crawlResult}
-                  </p>
+                  <div className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${crawlResult.startsWith("Error:") ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-green-500/40 bg-green-500/10 text-green-400"}`}>
+                    {crawlResult.startsWith("Error:") ? (
+                      <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                    ) : (
+                      <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
+                    )}
+                    <span>{crawlResult.startsWith("Error:") ? crawlResult.replace("Error: ", "") : crawlResult}</span>
+                  </div>
                 )}
               </div>
             )}
