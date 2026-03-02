@@ -219,7 +219,7 @@ Return ONLY a valid JSON array, no other text.`;
 
   const response = await callLLM(apiKey, provider, prompt, {
     temperature: 0.3,
-    maxTokens: 4000,
+    maxTokens: 1200, // 5 findings × ~200 tokens each is plenty
   });
 
   try {
