@@ -488,18 +488,20 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Calculate score: start at 100, deduct points per severity
-    const severityDeductions: Record<string, number> = {
-      critical: 15,
-      major: 8,
-      minor: 3,
-      cosmetic: 1,
-    };
-    let score = 100;
+    // Calculate score based on finding density (not raw deductions that easily hit 0)
+    // Formula: start at 100, apply diminishing penalty based on severity counts
+    const counts: Record<string, number> = { critical: 0, major: 0, minor: 0, cosmetic: 0 };
     for (const f of allFindings) {
-      score -= severityDeductions[f.severity] || 0;
+      counts[f.severity] = (counts[f.severity] || 0) + 1;
     }
-    score = Math.max(0, Math.min(100, score));
+    // Each severity has a "weight" — penalty is capped so score can't go below 5
+    // This gives a realistic score range even when many findings are found
+    const criticalPenalty = Math.min(counts.critical * 8, 40);
+    const majorPenalty = Math.min(counts.major * 3, 25);
+    const minorPenalty = Math.min(counts.minor * 1, 15);
+    const cosmeticPenalty = Math.min(counts.cosmetic * 0.5, 5);
+    let score = Math.round(100 - criticalPenalty - majorPenalty - minorPenalty - cosmeticPenalty);
+    score = Math.max(5, Math.min(100, score));
 
     // Summarize findings
     const severityCounts: Record<string, number> = {};
