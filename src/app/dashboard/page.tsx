@@ -97,9 +97,15 @@ export default function DashboardHome() {
         catCounts[f.category] = (catCounts[f.category] || 0) + 1;
       }
 
-      const scores = (audits || [])
-        .filter((a) => a.score !== null)
-        .map((a) => a.score as number);
+      // Use only the most recent completed audit per project for health score
+      // This avoids stale 0-score audits (pre-calibration) dragging down the average
+      const latestScoreByProject = new Map<string, number>();
+      for (const a of (audits || [])) {
+        if (a.score !== null && a.status === 'completed' && !latestScoreByProject.has(a.project_id)) {
+          latestScoreByProject.set(a.project_id, a.score as number);
+        }
+      }
+      const scores = Array.from(latestScoreByProject.values());
       const avgScore = scores.length
         ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
         : 0;
