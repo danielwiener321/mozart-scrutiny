@@ -931,10 +931,7 @@ export default function LandingPage() {
               <h4 className="text-sm font-semibold mb-4">Company</h4>
               <ul className="space-y-2">
                 <li>
-                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">About</a>
-                </li>
-                <li>
-                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Blog</a>
+                  <a href="mailto:hello@scrutiny.dev" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Contact</a>
                 </li>
                 <li>
                   <a href="mailto:hello@scrutiny.dev" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Careers</a>
@@ -945,13 +942,13 @@ export default function LandingPage() {
               <h4 className="text-sm font-semibold mb-4">Legal</h4>
               <ul className="space-y-2">
                 <li>
-                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Privacy</a>
+                  <a href="/privacy" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Privacy</a>
                 </li>
                 <li>
-                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Terms</a>
+                  <a href="/terms" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Terms</a>
                 </li>
                 <li>
-                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Security</a>
+                  <a href="mailto:hello@scrutiny.dev" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Security</a>
                 </li>
               </ul>
             </div>
