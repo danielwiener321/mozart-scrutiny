@@ -415,55 +415,66 @@ export async function POST(request: NextRequest) {
     // Build site overview once (shared across all evaluations)
     const siteOverview = buildSiteOverview(knowledgeItems as KnowledgeItem[]);
 
-    // Iterate through each journey
-    for (const journey of journeys) {
-      const { data: steps } = await supabase
-        .from("journey_steps")
-        .select("id, step_order, action, expected_outcome")
-        .eq("journey_id", journey.id)
-        .order("step_order");
+    // Cap journeys per run to avoid Vercel timeout (max 3 — prioritize critical/high)
+    const priorityOrder: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+    const cappedJourneys = [...journeys]
+      .sort((a, b) => (priorityOrder[a.priority] ?? 2) - (priorityOrder[b.priority] ?? 2))
+      .slice(0, 3);
 
-      if (!steps || steps.length === 0) continue;
+    // Process journeys in parallel (steps within each journey stay sequential)
+    const journeyResults = await Promise.all(
+      cappedJourneys.map(async (journey) => {
+        const findings: typeof allFindings = [];
+        const { data: steps } = await supabase
+          .from("journey_steps")
+          .select("id, step_order, action, expected_outcome")
+          .eq("journey_id", journey.id)
+          .order("step_order");
 
-      for (const step of steps) {
-        // Try to determine the relevant page URL from the step action
-        const urlFromAction = extractUrlFromAction(step.action, project.url);
+        if (!steps || steps.length === 0) return findings;
 
-        // Build page-specific context from knowledge items
-        const pageContext = buildPageContext(
-          knowledgeItems as KnowledgeItem[],
-          urlFromAction,
-          project.url
-        );
+        for (const step of steps) {
+          const urlFromAction = extractUrlFromAction(step.action, project.url);
+          const pageContext = buildPageContext(
+            knowledgeItems as KnowledgeItem[],
+            urlFromAction,
+            project.url
+          );
 
-        // AI evaluation using crawled knowledge
-        const stepFindings = await evaluateStepWithKnowledge(
-          llmKey.api_key_encrypted,
-          llmKey.provider,
-          step.action,
-          step.expected_outcome || "",
-          journey.name,
-          journey.persona || "General user",
-          pageContext,
-          siteOverview
-        );
+          const stepFindings = await evaluateStepWithKnowledge(
+            llmKey.api_key_encrypted,
+            llmKey.provider,
+            step.action,
+            step.expected_outcome || "",
+            journey.name,
+            journey.persona || "General user",
+            pageContext,
+            siteOverview
+          );
 
-        for (const finding of stepFindings) {
-          allFindings.push({
-            audit_id: audit.id,
-            journey_id: journey.id,
-            step_index: step.step_order,
-            severity: finding.severity,
-            category: finding.category,
-            title: finding.title,
-            description: finding.description,
-            page_url: urlFromAction || project.url,
-            screenshot_url: null,
-            suggested_fix: finding.suggested_fix,
-            heuristic: finding.heuristic,
-          });
+          for (const finding of stepFindings) {
+            findings.push({
+              audit_id: audit.id,
+              journey_id: journey.id,
+              step_index: step.step_order,
+              severity: finding.severity,
+              category: finding.category,
+              title: finding.title,
+              description: finding.description,
+              page_url: urlFromAction || project.url,
+              screenshot_url: null,
+              suggested_fix: finding.suggested_fix,
+              heuristic: finding.heuristic,
+            });
+          }
         }
-      }
+        return findings;
+      })
+    );
+
+    // Flatten all findings
+    for (const jFindings of journeyResults) {
+      allFindings.push(...jFindings);
     }
 
     // Insert all findings
@@ -496,7 +507,7 @@ export async function POST(request: NextRequest) {
       severityCounts[f.severity] = (severityCounts[f.severity] || 0) + 1;
     }
 
-    const summary = `Audit completed using knowledge-based AI analysis. Found ${allFindings.length} issues across ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
+    const summary = `Audit completed using knowledge-based AI analysis. Found ${allFindings.length} issues across ${cappedJourneys.length} journeys (${journeys.length} total). ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
 
     // Update audit as completed
     await supabase
