@@ -95,12 +95,12 @@ export default function ProjectDetailPage() {
       .eq("type", "page");
     setPagesCrawledCount(pc || 0);
 
-    // Count extracted features
+    // Count all crawled knowledge items (pages)
     const { count: fc } = await supabase
       .from("knowledge_items")
       .select("id", { count: "exact", head: true })
       .eq("project_id", projectId)
-      .in("type", ["feature", "navigation", "form", "cta"]);
+      .eq("source", "crawl");
     setFeaturesCount(fc || 0);
 
     const { count: jc } = await supabase
@@ -431,7 +431,7 @@ export default function ProjectDetailPage() {
               </div>
               <div className="rounded-lg bg-muted/50 p-3">
                 <p className="text-xs text-muted-foreground uppercase">
-                  Features Extracted
+                  Pages in Brain
                 </p>
                 <p className="text-lg font-bold">{featuresCount}</p>
               </div>
