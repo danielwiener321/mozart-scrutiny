@@ -509,7 +509,11 @@ export async function POST(request: NextRequest) {
       severityCounts[f.severity] = (severityCounts[f.severity] || 0) + 1;
     }
 
-    const summary = `Audit completed using knowledge-based AI analysis. Found ${allFindings.length} issues across ${cappedJourneys.length} journeys (${journeys.length} total). ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
+    const journeysWithFindings = cappedJourneys.filter(j => {
+    // Count journeys that had at least one finding
+    return allFindings.some(f => f.journey_id === j.id);
+  }).length;
+  const summary = `Audit completed using knowledge-based AI analysis. Found ${allFindings.length} issues across ${journeysWithFindings} of ${journeys.length} journeys. ${severityCounts.critical || 0} critical, ${severityCounts.major || 0} major, ${severityCounts.minor || 0} minor, ${severityCounts.cosmetic || 0} cosmetic.`;
 
     // Update audit as completed
     await supabase
