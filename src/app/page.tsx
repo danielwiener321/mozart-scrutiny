@@ -664,7 +664,7 @@ export default function LandingPage() {
                     ))}
                   </ul>
                   <Link
-                    href={plan.name === "Enterprise" ? "#" : "/signup"}
+                    href={plan.name === "Enterprise" ? "mailto:hello@scrutiny.dev" : "/signup"}
                     className={`block text-center py-3 rounded-lg font-medium text-sm transition-colors ${
                       plan.highlighted
                         ? "bg-primary text-primary-foreground hover:bg-primary/90"
@@ -931,13 +931,13 @@ export default function LandingPage() {
               <h4 className="text-sm font-semibold mb-4">Company</h4>
               <ul className="space-y-2">
                 <li>
-                  <span className="text-sm text-muted-foreground">About</span>
+                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">About</a>
                 </li>
                 <li>
-                  <span className="text-sm text-muted-foreground">Blog</span>
+                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Blog</a>
                 </li>
                 <li>
-                  <span className="text-sm text-muted-foreground">Careers</span>
+                  <a href="mailto:hello@scrutiny.dev" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Careers</a>
                 </li>
               </ul>
             </div>
@@ -945,13 +945,13 @@ export default function LandingPage() {
               <h4 className="text-sm font-semibold mb-4">Legal</h4>
               <ul className="space-y-2">
                 <li>
-                  <span className="text-sm text-muted-foreground">Privacy</span>
+                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Privacy</a>
                 </li>
                 <li>
-                  <span className="text-sm text-muted-foreground">Terms</span>
+                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Terms</a>
                 </li>
                 <li>
-                  <span className="text-sm text-muted-foreground">Security</span>
+                  <a href="#" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Security</a>
                 </li>
               </ul>
             </div>
